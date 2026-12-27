@@ -21,6 +21,10 @@ case "${1:-attach}" in
   *) exit 64 ;;
 esac
 [[ -e $base/$id.ready && -d $dir && ! -L $dir ]] || exit 1
+# tmux checks the SSH client terminal even for detached session creation.
+if [[ -z ${TERM:-} || $TERM == dumb ]] || ! infocmp "$TERM" >/dev/null 2>&1; then
+  export TERM=xterm-256color
+fi
 if ! "${mux[@]}" has-session -t "=$id" 2>/dev/null; then
   # tmux receives separate arguments. Never evaluate a prompt as shell code.
   "${mux[@]}" new-session -d -s "$id" -c "$dir" -x 115 -y 36 \
@@ -32,5 +36,4 @@ elif (( $# > 1 )); then
   echo 'Already running. Use plain claude to reconnect without new arguments.' >&2
   exit 2
 fi
-export TERM=xterm-256color
 exec "${mux[@]}" attach-session -t "=$id"
