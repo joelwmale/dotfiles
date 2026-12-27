@@ -1,0 +1,36 @@
+#!/bin/bash
+set -eu
+umask 077
+export PATH="$HOME/.local/bin:$PATH"
+id=${1:?workspace required}
+[[ $id =~ ^cc-[a-z0-9-]{1,64}$ ]] || exit 64
+shift
+base="$HOME/.local/share/cloud-code"
+dir="$base/work/$id"
+mux=(tmux -L cloud-code)
+case "${1:-attach}" in
+  prepare)
+    mkdir -p "$base/work"
+    if [[ ! -e $base/$id.ready ]]; then
+      mkdir "$dir" || exit 1
+      touch "$base/$id.ready"
+    fi
+    [[ -d $dir && ! -L $dir ]]
+    exit ;;
+  attach) ;;
+  *) exit 64 ;;
+esac
+[[ -e $base/$id.ready && -d $dir && ! -L $dir ]] || exit 1
+if ! "${mux[@]}" has-session -t "=$id" 2>/dev/null; then
+  # tmux receives separate arguments. Never evaluate a prompt as shell code.
+  "${mux[@]}" new-session -d -s "$id" -c "$dir" -x 115 -y 36 \
+    env TERM=tmux-256color "$HOME/.local/bin/claude" --remote-control "$id" \
+    --append-system-prompt "This is an isolated Mutagen source mirror. Git history, credentials, dependencies and databases stay separate on the Mac. Do not push, recreate secrets, or edit other workspaces. For private PHP previews run cloud-preview from this directory when requested. Report its verified URL." "${@:2}"
+  "${mux[@]}" set-option -s focus-events on
+  "${mux[@]}" set-option -t "$id" status-right 'Ctrl-b d: detach | %H:%M'
+elif (( $# > 1 )); then
+  echo 'Already running. Use plain claude to reconnect without new arguments.' >&2
+  exit 2
+fi
+export TERM=xterm-256color
+exec "${mux[@]}" attach-session -t "=$id"

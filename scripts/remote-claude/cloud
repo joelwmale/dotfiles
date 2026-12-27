@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+import fcntl
+import hashlib
+import json
+import os
+import re
+import select
+import shlex
+import subprocess as sp
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+from bridge import HERE, RULES, reconcile
+
+os.umask(0o077)
+HOME = Path.home()
+BASE = HOME / "Library/Application Support/remote-claude"
+BASE.mkdir(parents=True, exist_ok=True)
+HOST = (HERE / "host.local").read_text().strip()
+if not re.fullmatch(r"[a-zA-Z0-9_.-]+@[a-zA-Z0-9][a-zA-Z0-9.-]*", HOST):
+    sys.exit("Invalid SSH destination")
+SSH = [
+    "ssh",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=yes",
+    "-o",
+    "ConnectTimeout=8",
+    "-o",
+    "ServerAliveInterval=20",
+    "-o",
+    "ServerAliveCountMax=3",
+]
+REMOTE = ".local/share/cloud-code/work/"
+
+
+def git(path, *args):
+    p = sp.run(["git", "-C", path, *args], capture_output=True, text=True)
+    return p.stdout.strip() if not p.returncode else ""
+
+
+def locate(path):
+    code = HOME / "Code"
+    top = git(path, "rev-parse", "--show-toplevel")
+    if top:
+        root = Path(top).resolve()
+        branch = git(root, "symbolic-ref", "-q", "HEAD") or git(
+            root, "rev-parse", "HEAD"
+        )
+        if not branch:
+            raise RuntimeError("Cannot identify Git branch")
+    elif code in path.parents:
+        root, branch = code / path.relative_to(code).parts[0], "folder"
+        if (root / ".git").exists():
+            raise RuntimeError("Invalid checkout")
+    else:
+        raise RuntimeError(
+            "Enter a project in ~/Code or a Git checkout. Use claude-local otherwise."
+        )
+    if (
+        root in (code, HOME, Path("/"))
+        or not root.is_relative_to(HOME)
+        or root == HOME / "Code/dotfiles"
+    ):
+        raise RuntimeError("Protected directory. Use claude-local.")
+    slug = re.sub("[^a-z0-9]+", "-", root.name.lower()).strip("-")[:32] or "project"
+    key = hashlib.sha256(f"{HOST}\0{root}\0{branch}".encode()).hexdigest()[:12]
+    return root, f"cc-{slug}-{key}"
+
+
+def run(*args):
+    sp.run(args, check=True, timeout=120)
+
+
+def sessions():
+    raw = sp.check_output(
+        ["mutagen", "sync", "list", "--template", "{{json .}}"], timeout=15
+    )
+    return {s["name"]: s for s in json.loads(raw) or [] if s.get("name")}
+
+
+def check_session(s, state):
+    if (
+        s["alpha"]["path"] != str(state / "source")
+        or s["beta"]["path"] != REMOTE + state.name
+        or s["beta"]["user"] + "@" + s["beta"]["host"] != HOST
+        or s.get("mode") != "two-way-safe"
+    ):
+        raise RuntimeError(
+            "Unexpected Mutagen configuration. Check mutagen sync list -l."
+        )
+    if s["symlink"].get("mode") != "ignore" or s["ignore"].get("paths") != RULES:
+        raise RuntimeError(
+            "Ignore configuration changed. Review Mutagen before resuming."
+        )
+    if s.get("conflicts") or s.get("paused") or s.get("lastError"):
+        raise RuntimeError(
+            "Mutagen paused, offline or conflicted. Check mutagen sync list -l "
+            + state.name
+        )
+
+
+def lock(state):
+    f = (state / "lock").open("a")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    return f
+
+
+def tick(root, state):
+    if not root.is_dir() or locate(root) != (root, state.name):
+        raise RuntimeError(
+            "Project moved or another branch is checked out. Sync suspended."
+        )
+
+    def guard():
+        if locate(root) != (root, state.name):
+            raise RuntimeError("Branch changed during sync")
+
+    issues = reconcile(root, state / "source", state, guard)
+    if issues and any(not i.startswith("Quarantined:") for i in issues):
+        raise RuntimeError("\n".join(issues[:10]))
+    if issues:
+        print("\n".join(issues[:10]), file=sys.stderr)
+    (state / "error").unlink(missing_ok=True)
+
+
+def watch():
+    # FSEvents keeps idle repositories cheap. A periodic rescan recovers missed events.
+    watchers = {}
+    next_full = 0
+    while True:
+        active = {p.parent for p in BASE.glob("cc-*/active")}
+        for state in list(watchers):
+            if state not in active or watchers[state].poll() is not None:
+                proc = watchers.pop(state)
+                proc.terminate()
+                proc.wait()
+        pending = set()
+        for state in active - watchers.keys():
+            root = Path((state / "active").read_text())
+            if root.is_dir():
+                watchers[state] = sp.Popen(
+                    [
+                        "fswatch",
+                        "-o",
+                        "-l",
+                        "0.6",
+                        "-E",
+                        "-e",
+                        "/(node_modules|vendor|Pods|DerivedData|build|.git/objects)/",
+                        root,
+                        state / "source",
+                    ],
+                    stdout=sp.PIPE,
+                    stderr=sp.DEVNULL,
+                )
+                pending.add(state)
+        ready, _, _ = select.select(
+            [p.stdout for p in watchers.values()], [], [], 0 if pending else 3
+        )
+        for state, proc in watchers.items():
+            if proc.stdout in ready and os.read(proc.stdout.fileno(), 65536):
+                pending.add(state)
+        if time.monotonic() > next_full:
+            pending.update(active)
+            next_full = time.monotonic() + 90
+        for state in pending:
+            with lock(state):
+                try:
+                    root = Path((state / "active").read_text())
+                    tick(root, state)
+                except (RuntimeError, ValueError, OSError, sp.SubprocessError) as e:
+                    msg = str(e)
+                    err = state / "error"
+                    if not err.exists() or err.read_text() != msg:
+                        err.write_text(msg)
+                        if not msg.startswith("Project moved"):
+                            sp.run(
+                                [
+                                    "osascript",
+                                    "-e",
+                                    f'display notification "Check claude-sync status for {state.name}" with title "Claude sync paused"',
+                                ]
+                            )
+        time.sleep(3)
+
+
+def launch():
+    if sys.argv[1:] == ["watch"]:
+        watch()
+    root, name = locate(Path.cwd().resolve())
+    state = BASE / name
+    state.mkdir(exist_ok=True)
+    if state.is_symlink():
+        raise RuntimeError("Invalid state directory")
+    mode = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if mode not in ("status", "flush", "preview", "attach"):
+        raise RuntimeError("Usage: claude-sync status|flush|preview")
+    if mode == "status":
+        print(root, "->", HOST + ":" + REMOTE + name)
+        if (state / "blocked.json").exists():
+            for path in json.loads((state / "blocked.json").read_text()):
+                print("Quarantined:", path)
+        if (state / "error").exists():
+            print((state / "error").read_text())
+        if (state / "active").exists():
+            run("mutagen", "sync", "list", name)
+        return
+    print("Vultr workspace:", name, flush=True)
+    with lock(state):
+        src = state / "source"
+        s = sessions().get(name)
+        if not s and (state / "active").exists():
+            raise RuntimeError(
+                "Session missing. Inspect the workspace before resyncing."
+            )
+        if s:
+            check_session(s, state)
+        else:
+            run(*SSH, HOST, "cloud-session", name, "prepare")
+            src.mkdir(exist_ok=True)
+            tick(root, state)
+            ignores = [arg for pattern in RULES for arg in ("--ignore", pattern)]
+            run(
+                "mutagen",
+                "sync",
+                "create",
+                "--no-global-configuration",
+                "--name",
+                name,
+                "--mode",
+                "two-way-safe",
+                "--symlink-mode",
+                "ignore",
+                "--ignore-vcs",
+                *ignores,
+                str(src),
+                HOST + ":" + REMOTE + name,
+            )
+        run("mutagen", "sync", "flush", name)
+        check_session(sessions()[name], state)
+        tick(root, state)
+        run("mutagen", "sync", "flush", name)
+        check_session(sessions()[name], state)
+        (state / "active").write_text(str(root))
+    if (state / "error").exists():
+        raise RuntimeError((state / "error").read_text())
+    if mode == "flush":
+        return
+    if mode == "preview":
+        run(*SSH, HOST, "cloud-preview", name)
+        return
+    remote = shlex.join(["cloud-session", name, "attach", *sys.argv[2:]])
+    os.execvp("ssh", SSH + ["-tt", HOST, remote])
+
+
+try:
+    launch()
+except (RuntimeError, OSError, sp.SubprocessError) as e:
+    sys.exit(f"{e}\nLocal fallback: claude-local")

@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Register an isolated PHP public directory on the existing private nginx wildcard."""
+
+import base64
+import os
+import pwd
+import re
+import secrets
+import subprocess as sp
+import sys
+from pathlib import Path
+
+os.umask(0o077)
+home = Path.home()
+base = home / ".local/share/cloud-code"
+name = sys.argv[1] if len(sys.argv) == 2 else Path.cwd().name
+if not re.fullmatch(r"cc-[a-z0-9-]{1,58}", name):
+    sys.exit("Run cloud-preview from the workspace root.")
+root = base / "work" / name
+if root.resolve() != root or not (base / (name + ".ready")).is_file():
+    sys.exit("Unknown workspace")
+os.chdir(root)
+public = root / "public"
+if (
+    public.is_symlink()
+    or not (public / "index.php").is_file()
+    or (public / "index.php").is_symlink()
+):
+    sys.exit("Private web previews require a public/index.php front controller.")
+domain = (base / "domain").read_text().strip()
+if not re.fullmatch(r"[a-z0-9.-]+", domain):
+    sys.exit("Invalid domain")
+url = "https://" + name + "." + domain
+target = home / ".local/share/rt-preview" / name
+if target.is_symlink() and target.readlink() != public:
+    sys.exit("Another site owns this hostname.")
+
+
+def run(*args):
+    sp.run(args, check=True)
+
+
+if Path("artisan").is_file():
+    for folder in (
+        "bootstrap/cache",
+        "storage/app/public",
+        "storage/framework/cache/data",
+        "storage/framework/sessions",
+        "storage/framework/views",
+        "storage/logs",
+        "database",
+    ):
+        if Path(folder).resolve() != root / folder:
+            sys.exit("Refusing redirected storage path")
+        Path(folder).mkdir(parents=True, exist_ok=True)
+    env = root / ".env"
+    marker = "# Local preview " + name
+    if not env.exists():
+        key = base64.b64encode(secrets.token_bytes(32)).decode()
+        db = "DB_CONNECTION=sqlite\nDB_DATABASE=" + str(
+            root / "database/database.sqlite"
+        )
+        config = base / "mysql-project"
+        project = config.read_text().strip() if config.is_file() else ""
+        if re.fullmatch("[a-z0-9]{1,32}", project) and re.fullmatch(
+            "cc-" + project + "-[a-f0-9]{12}", name
+        ):
+            user = pwd.getpwuid(os.getuid()).pw_name
+            schema = project + "_preview_" + name[-12:]
+            run(
+                "mysql",
+                "-u" + user,
+                "-e",
+                "CREATE DATABASE IF NOT EXISTS " + schema + " CHARACTER SET utf8mb4",
+            )
+            db = (
+                f"DB_CONNECTION=mysql\nDB_HOST=localhost\nDB_SOCKET=/var/run/mysqld/mysqld.sock\nDB_USERNAME={user}\nDB_DATABASE="
+                + schema
+            )
+        else:
+            Path("database/database.sqlite").touch(exist_ok=False)
+        with env.open("x") as f:
+            f.write(
+                "\n".join(
+                    [
+                        marker,
+                        "APP_ENV=local",
+                        "APP_DEBUG=false",
+                        "APP_KEY=base64:" + key,
+                        "APP_URL=" + url,
+                        db,
+                        "CACHE_STORE=file",
+                        "SESSION_DRIVER=file",
+                        "QUEUE_CONNECTION=sync",
+                        "MAIL_MAILER=log",
+                        "BROADCAST_CONNECTION=log",
+                        "FILESYSTEM_DISK=local",
+                        "SCOUT_DRIVER=collection",
+                        "NIGHTWATCH_ENABLED=false",
+                        "LOG_CHANNEL=single",
+                        "",
+                    ]
+                )
+            )
+        (base / (name + ".env")).write_bytes(env.read_bytes())
+    if env.is_symlink() or env.read_bytes() != (base / (name + ".env")).read_bytes():
+        sys.exit("Refusing an unmanaged or modified .env")
+    if not Path("composer.lock").exists():
+        sys.exit("A locked Laravel project is required.")
+    run("composer", "install", "--no-interaction", "--prefer-dist", "--no-progress")
+    run("php", "artisan", "migrate", "--no-interaction")
+    if Path("package-lock.json").exists():
+        run("npm", "ci", "--no-audit", "--no-fund")
+        run("npm", "run", "build", "--if-present")
+for folder in [base, base / "work", root]:
+    run("setfacl", "-m", "u:www-data:--x", folder)
+run("setfacl", "-R", "-P", "-m", "u:www-data:rX", public)
+run("setfacl", "-m", "d:u:www-data:rX", public)
+if not target.is_symlink():
+    target.symlink_to(public)
+print(url, flush=True)
+run(
+    "curl",
+    "-fsS",
+    "--max-time",
+    "15",
+    "-o",
+    "/dev/null",
+    "-w",
+    "HTTP %{http_code}\n",
+    url + "/",
+)

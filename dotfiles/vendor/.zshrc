@@ -117,3 +117,8 @@ export PATH="$BUN_INSTALL/bin:$PATH"
 
 # Machine-specific config (gcloud, work paths) lives outside the repo.
 [ -f ~/.zshrc.local ] && source ~/.zshrc.local
+
+# Remote Claude is opt-in per machine. Keep this after local aliases.
+if [[ -r "$HOME/Code/dotfiles/scripts/remote-claude/host.local" && -r "$HOME/Code/dotfiles/scripts/remote-claude/shell.zsh" ]]; then
+    source "$HOME/Code/dotfiles/scripts/remote-claude/shell.zsh"
+fi
