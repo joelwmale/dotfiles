@@ -9,4 +9,4 @@ function claude {
     "$HOME/Code/dotfiles/scripts/remote-claude/cloud" attach "$@"
 }
 function claude-sync { "$HOME/Code/dotfiles/scripts/remote-claude/cloud" "$@"; }
-function claude-preview { claude-sync preview; }
+function claude-preview { claude-sync preview "$@"; }

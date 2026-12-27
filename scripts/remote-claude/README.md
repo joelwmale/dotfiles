@@ -41,13 +41,37 @@ files locally.
 
 ## Private previews
 
-Run `claude-preview` on the Mac or `cloud-preview` at the remote workspace root.
-This is opt-in. The helper executes project dependencies, migrations and builds.
-It expects a trusted PHP project with public/index.php and a preconfigured private
-nginx wildcard using ~/.local/share/rt-preview. Check the URL from an authorised
-VPN device. Laravel defaults to a fresh SQLite database. A configured project can
-use an isolated MySQL schema with local socket authentication. Re-run for asset
-builds and migrations. Never point this helper at production.
+Launching Claude in a Laravel checkout with a public/index.php and composer.lock
+queues a background provisioning job. It survives SSH disconnects. Use only
+trusted checkouts. This runs Composer, project scripts, database migrations
+and npm builds on the server under the developer account. It never imports a
+Mac database or environment file. Existing unmanaged .env files are refused.
+
+From a new Mac shell in the repository, use these commands.
+
+- `claude-preview` waits for the current checkout and opens the verified URL.
+- `claude-preview --list` lists linked worktrees, suggested labels and known URLs.
+- `claude-preview RET-617` opens that worktree without switching branches.
+- `claude-preview --url RET-617` prints the URL without opening a browser.
+- `claude-preview --live` lists registered server previews across projects.
+
+Use a folder name or exact branch when ticket numbers collide. A worktree gets
+its own sync session on first use. The first site to claim a hostname keeps it.
+Subsequent claims get a unique suffix. A new worktree is never provisioned just
+because it appeared in a listing. Folder removal does not delete server data.
+
+Inside Claude, run `! cloud-preview` to wait for a verified URL, or ask Claude
+for the preview link from the mobile app. `! cloud-preview --list` lists the
+registered sites. For a Git worktree created on the VPS under ~/Code, run
+cloud-preview from its root. The Mac and VPS have separate Git worktree lists.
+
+The server watches registered frontends for source edits, including changes
+made while the Mac is off. Refresh the page after a build. Build errors are
+reported by --list. After fixing an error rerun cloud-preview. Private build
+logs live in ~/.local/share/cloud-code/previews. Dependencies and migrations
+are checked at provisioning or manual refresh. The default is a dedicated
+SQLite database, or a per-workspace MySQL schema for the configured project.
+There is no automatic production data import or application-specific seeding.
 
 ## Installation on another machine
 
@@ -57,6 +81,13 @@ the ignored host.local beside these scripts. Register the Mutagen login daemon
 and run ./install-agent. Source shell.zsh last in interactive zsh.
 On Linux install authenticated Claude Code, tmux and the application toolchain.
 Copy session and preview to ~/.local/bin/cloud-session and ~/.local/bin/cloud-preview.
+Copy preview_names.py alongside both Python launchers. Install
+cloud-preview-watch.service under ~/.config/systemd/user, enable it with
+`systemctl --user enable --now cloud-preview-watch.service` and enable user
+lingering. Install preview-instructions.md as ~/.local/share/cloud-code/CLAUDE.md
+if that location is unused. The host requires a private HTTPS nginx wildcard
+with a document root symlink per hostname label under ~/.local/share/rt-preview,
+www-data ACLs, PHP-FPM and an existing, restricted private network listener.
 Set the private wildcard suffix in ~/.local/share/cloud-code/domain and optionally
 the lowercase MySQL project slug in mysql-project alongside it. No personal host,
 keys or project data belong in this repository.

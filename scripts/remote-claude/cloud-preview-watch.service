@@ -1,0 +1,14 @@
+[Unit]
+Description=Rebuild private Claude preview assets after source changes
+
+[Service]
+ExecStart=%h/.local/bin/cloud-preview --watch
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=10
+UMask=0077
+Nice=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

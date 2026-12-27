@@ -13,6 +13,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 from bridge import HERE, RULES, reconcile
+from preview_names import select as select_tree
+from preview_names import worktrees
 
 os.umask(0o077)
 HOME = Path.home()
@@ -197,6 +199,45 @@ def launch():
     if state.is_symlink():
         raise RuntimeError("Invalid state directory")
     mode = sys.argv[1] if len(sys.argv) > 1 else "status"
+    show_browser = False
+    if mode in ("attach", "preview"):
+        if sys.argv[2:] == ["--live"] and mode == "preview":
+            run(*SSH, HOST, "cloud-preview", "--list")
+            return
+        project, trees = worktrees(root)
+        if mode == "preview":
+            args = sys.argv[2:]
+            if args == ["--list"]:
+                for path, branch, hint in trees:
+                    _, key = locate(Path(path))
+                    saved = BASE / key / "preview-url"
+                    site = (
+                        saved.read_text().strip()
+                        if saved.exists()
+                        else hint + " (on demand)"
+                    )
+                    print(f"{Path(path).name:32} {site:45} {branch or '(detached)'}")
+                return
+            show_browser = "--url" not in args
+            args = [a for a in args if a not in ("--url", "--open")]
+            if len(args) > 1:
+                raise RuntimeError(
+                    "Use claude-preview [--list | [--url] ticket-or-folder]"
+                )
+            if args:
+                try:
+                    target = select_tree(trees, args[0])
+                except ValueError as err:
+                    raise RuntimeError(str(err)) from err
+                root, name = locate(Path(target[0]))
+                state = BASE / name
+                state.mkdir(exist_ok=True)
+                if state.is_symlink():
+                    raise RuntimeError("Invalid state directory")
+        hint = next(t[2] for t in trees if t[0] == str(root))
+        web = (root / "public/index.php").is_file()
+        if mode == "preview" and not web:
+            raise RuntimeError("This worktree has no PHP public/index.php.")
     if mode not in ("status", "flush", "preview", "attach"):
         raise RuntimeError("Usage: claude-sync status|flush|preview")
     if mode == "status":
@@ -260,8 +301,50 @@ def launch():
         raise RuntimeError((state / "error").read_text())
     if mode == "flush":
         return
+    if web and (
+        mode == "preview"
+        or (root / "artisan").is_file()
+        and (root / "composer.lock").is_file()
+    ):
+        try:
+            print("Preparing private preview…", flush=True)
+            url = (
+                sp.check_output(
+                    [
+                        *SSH,
+                        HOST,
+                        "cloud-preview",
+                        *(["--start"] if mode == "attach" else []),
+                        name,
+                        project,
+                        hint,
+                    ],
+                    timeout=900,
+                    text=True,
+                )
+                .strip()
+                .splitlines()[-1]
+            )
+            if url == "pending" and mode == "attach":
+                print(
+                    "Preview building in the background. Run ! cloud-preview in Claude for the link.",
+                    flush=True,
+                )
+            elif not re.fullmatch(r"https://[a-z0-9.-]+", url):
+                raise RuntimeError("Preview returned no valid URL")
+            else:
+                (state / "preview-url").write_text(url)
+                print(url, flush=True)
+            if show_browser:
+                run("open", url)
+        except (sp.SubprocessError, RuntimeError, IndexError) as exc:
+            if mode == "preview":
+                raise RuntimeError(f"Preview failed: {exc}") from exc
+            print(
+                "Preview unavailable. Run cloud-preview inside Claude to retry.",
+                file=sys.stderr,
+            )
     if mode == "preview":
-        run(*SSH, HOST, "cloud-preview", name)
         return
     remote = shlex.join(["cloud-session", name, "attach", *sys.argv[2:]])
     os.execvp("ssh", SSH + ["-tt", HOST, remote])
