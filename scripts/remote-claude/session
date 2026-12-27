@@ -36,4 +36,6 @@ elif (( $# > 1 )); then
   echo 'Already running. Use plain claude to reconnect without new arguments.' >&2
   exit 2
 fi
+# Receive wheel events in tmux before the terminal converts them to history keys.
+"${mux[@]}" set-option -t "$id" mouse on
 exec "${mux[@]}" attach-session -t "=$id"
