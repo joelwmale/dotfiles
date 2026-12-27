@@ -246,6 +246,16 @@ def launch():
         run("mutagen", "sync", "flush", name)
         check_session(sessions()[name], state)
         (state / "active").write_text(str(root))
+        if mode == "attach":
+            from history_copy import migrate
+
+            try:
+                migrate(root, state, [*SSH, HOST])
+            except (OSError, RuntimeError, ValueError, sp.SubprocessError) as exc:
+                print(
+                    f"History import deferred ({type(exc).__name__}). Will retry on next launch.",
+                    file=sys.stderr,
+                )
     if (state / "error").exists():
         raise RuntimeError((state / "error").read_text())
     if mode == "flush":

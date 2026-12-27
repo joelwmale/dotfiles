@@ -60,3 +60,20 @@ Copy session and preview to ~/.local/bin/cloud-session and ~/.local/bin/cloud-pr
 Set the private wildcard suffix in ~/.local/share/cloud-code/domain and optionally
 the lowercase MySQL project slug in mysql-project alongside it. No personal host,
 keys or project data belong in this repository.
+
+## Mac conversation history
+
+Install history_copy.py as ~/.local/bin/cloud-history on the server (mode 0700).
+The first interactive launch per workspace takes a one-time, filtered copy
+of Mac transcripts for the corresponding checkout. Pick a conversation using
+/resume inside Claude. Source transcripts stay intact. New workspace-specific
+IDs and exclusive file creation prevent collisions with ongoing sessions.
+A local history-v1 marker prevents repeat transfers on reconnect.
+
+Only eligible user and assistant text is copied. This skips tool records,
+images, permissions, file snapshots, metadata and messages caught by sensitive
+content checks. Sessions without a remaining user prompt are skipped.
+The local text scan is heuristic. Resumed conversations can be incomplete and
+contain old paths. Verify the current files before acting on previous context.
+This imports history only. It does not copy settings, skills, API keys, git
+history or tool connections, and it does not live-sync future conversations.
