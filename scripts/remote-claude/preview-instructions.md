@@ -2,4 +2,10 @@
 
 For PHP applications with public/index.php, run cloud-preview from the current workspace after visual changes. Wait for a successful check and include the resulting HTTPS link in your response. Report the failure if provisioning fails. Run cloud-preview --list for other registered workspaces. Use the current directory, even if two worktrees have similar ticket numbers. Never copy a production environment or database to make a preview work.
 
-A synced workspace is a source mirror. Do not create .git inside it. Local worktrees are selected on the Mac with claude-preview and a ticket or checkout name. For a real linked Git worktree on this server under ~/Code run cloud-preview from the worktree root.
+# Git on the development host
+
+Follow the project's instructions for tickets, naming, tests, commits and PR targets. If a required integration is unavailable, ask for the existing ticket and branch name. If git rev-parse --show-toplevel fails, this is a mirror only. Never initialise Git there.
+
+Keep the current branch fixed in every synced folder. For a new task use cloud-git start BRANCH BASE (BASE is the project's integration branch, without origin/). Work inside the absolute directory printed by that command. This creates a linked worktree that automatically returns to the Mac. Use this instead of raw git worktree add or nested worktrees. Leave it in place for sync. Do not switch, reset, stash, clean or delete worktrees. Uncommitted changes in the original checkout stay there.
+
+Stage only task files, inspect the staged diff and run project checks. Never include credentials, environments, databases or unrelated changes. When requested, commit, git push -u origin HEAD and use gh pr create --base BASE --head BRANCH. Return the PR URL. Never force push, push to protected branches or merge without permission. Never bypass a safety check.

@@ -20,9 +20,10 @@ files locally.
 - The first launch creates a workspace unique to the host, checkout path and Git
   branch. A linked worktree gets its own. A non-Git directory under ~/Code uses
   its top-level folder. The dotfiles checkout itself is protected.
-- Git stays on the Mac. Review diffs, commit and push locally. The server gets
-  the current source including eligible uncommitted files. Node dependencies,
-  databases, local environment files and native build products are separate.
+- A GitHub checkout gets independent Git metadata on the server at the local
+  commit. That commit must be available from GitHub. Existing uncommitted files
+  stay in the current workspace. Git metadata never goes through Mutagen.
+  Dependencies, databases, private environments and build products stay separate.
 - The Mac agent watches for changes and periodically rescans. When the checkout
   switches branches the previous workspace waits for its branch to return.
   Mutagen remains active after detaching. Only launch from trusted projects.
@@ -73,15 +74,40 @@ are checked at provisioning or manual refresh. The default is a dedicated
 SQLite database, or a per-workspace MySQL schema for the configured project.
 There is no automatic production data import or application-specific seeding.
 
+## Git while the Mac is offline
+
+Ask Claude to use `cloud-git start BRANCH BASE` on the server for each new task.
+It creates a linked checkout from the latest origin base and prints its path.
+Work there, test, stage specific files, commit, push with `git push -u origin HEAD`
+and use `gh pr create --base BASE --head BRANCH` when requested. Keep the
+worktree. Avoid checkout, switch and reset inside any synced directory.
+A separate server signing key signs commits. Register its public half as a
+GitHub signing key for verification. Hooks scan staged changes, reject excluded
+paths and block protected branch pushes. Use GitHub rulesets for enforcement.
+
+While logged in, the Mac checks every minute. Run `claude-sync git` for an
+immediate check and paths. Managed branches appear in sibling vultr-* folders
+with their own guarded Mutagen sessions. Existing local branches and directories
+block creation. Other branches, including ordinary unmanaged worktrees, return
+as committed refs under refs/remotes/vultr-<workspace>/. The Mac never publishes
+or merges work into the base branch. Staging, divergence or differences in files
+touched by a commit can defer a fast-forward. Check `claude-sync status` and
+compare against the fetched ref before resolving. Uncommitted files sync
+separately. Local commits are not automatically published back to the server.
+Use one Git writer per branch. This is for trusted repositories only.
+
 ## Installation on another machine
 
 Requires macOS zsh, Python 3.11+, Mutagen, Gitleaks and fswatch. Configure
 key-based SSH with a verified host key. Put only the user@host destination in
 the ignored host.local beside these scripts. Register the Mutagen login daemon
-and run ./install-agent. Source shell.zsh last in interactive zsh.
+and run ./install-agent and ./install-git-agent. Source shell.zsh last in interactive zsh.
 On Linux install authenticated Claude Code, tmux and the application toolchain.
 Copy session and preview to ~/.local/bin/cloud-session and ~/.local/bin/cloud-preview.
-Copy preview_names.py alongside both Python launchers. Install
+Copy preview_names.py, cloud-git, bridge.py, exclude and scanner.toml alongside
+both Python launchers. Install Gitleaks on Linux. Authenticate gh on both hosts,
+run gh auth setup-git on Linux and create a dedicated Ed25519 signing key at
+~/.ssh/cloud-sign on Linux. Keep the private key there. Install
 cloud-preview-watch.service under ~/.config/systemd/user, enable it with
 `systemctl --user enable --now cloud-preview-watch.service` and enable user
 lingering. Install preview-instructions.md as ~/.local/share/cloud-code/CLAUDE.md

@@ -161,6 +161,19 @@ else:
     # Resolve nested directories, including a real linked server worktree.
     cwd = Path.cwd()
     name = next((p.name for p in [cwd, *cwd.parents] if p.parent == base / "work"), "")
+    if (
+        name
+        and not (registry / (name + ".json")).exists()
+        and (base / "work" / name / ".git").is_file()
+    ):
+        cwd = base / "work" / name
+        _, trees = worktrees(cwd)
+        project = label(Path(trees[0][0]).name)
+        parent = registry / (project + ".json")
+        if parent.exists():
+            project = json.loads(parent.read_text())["project"]
+        hint = next(t[2] for t in trees if t[0] == str(cwd))
+        args = [name, project, hint]
     if not name and (cwd / ".git").exists():
         project, trees = worktrees(cwd)
         if (

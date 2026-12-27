@@ -68,6 +68,17 @@ def locate(path):
         or root == HOME / "Code/dotfiles"
     ):
         raise RuntimeError("Protected directory. Use claude-local.")
+    if root.name.startswith("vultr-"):
+        key = "cc-" + root.name[6:]
+        marker = BASE / key / "linked.json"
+        if marker.is_file():
+            entry = json.loads(marker.read_text())
+            if (
+                entry["path"] == str(root)
+                and entry["host"] == HOST
+                and branch == "refs/heads/" + entry["branch"]
+            ):
+                return root, key
     slug = re.sub("[^a-z0-9]+", "-", root.name.lower()).strip("-")[:32] or "project"
     key = hashlib.sha256(f"{HOST}\0{root}\0{branch}".encode()).hexdigest()[:12]
     return root, f"cc-{slug}-{key}"
@@ -190,7 +201,53 @@ def watch():
         time.sleep(3)
 
 
+def create(state):
+    name = state.name
+    src = state / "source"
+    ignores = [arg for pattern in RULES for arg in ("--ignore", pattern)]
+    run(
+        "mutagen",
+        "sync",
+        "create",
+        "--no-global-configuration",
+        "--name",
+        name,
+        "--mode",
+        "two-way-safe",
+        "--symlink-mode",
+        "ignore",
+        "--ignore-vcs",
+        *ignores,
+        str(src),
+        HOST + ":" + REMOTE + name,
+    )
+
+
+def connect(path, state):
+    name = state.name
+    (state / "source").mkdir(exist_ok=True)
+    if name not in sessions():
+        create(state)
+    check_session(sessions()[name], state)
+    run("mutagen", "sync", "flush", name)
+    check_session(sessions()[name], state)
+    tick(path, state)
+    (state / "active").write_text(str(path))
+
+
 def launch():
+    if sys.argv[1:] == ["git"]:
+        from git_link import recover
+
+        with lock(BASE):
+            err = BASE / "git-error"
+            try:
+                recover(BASE, [*SSH, HOST], REMOTE, locate, lock, connect)
+            except Exception as e:
+                err.write_text(str(e))
+                raise
+            err.unlink(missing_ok=True)
+        return
     if sys.argv[1:] == ["watch"]:
         watch()
     root, name = locate(Path.cwd().resolve())
@@ -239,8 +296,10 @@ def launch():
         if mode == "preview" and not web:
             raise RuntimeError("This worktree has no PHP public/index.php.")
     if mode not in ("status", "flush", "preview", "attach"):
-        raise RuntimeError("Usage: claude-sync status|flush|preview")
+        raise RuntimeError("Usage: claude-sync status|flush|preview|git")
     if mode == "status":
+        if (BASE / "git-error").exists():
+            print((BASE / "git-error").read_text())
         print(root, "->", HOST + ":" + REMOTE + name)
         if (state / "blocked.json").exists():
             for path in json.loads((state / "blocked.json").read_text()):
@@ -264,29 +323,24 @@ def launch():
             run(*SSH, HOST, "cloud-session", name, "prepare")
             src.mkdir(exist_ok=True)
             tick(root, state)
-            ignores = [arg for pattern in RULES for arg in ("--ignore", pattern)]
-            run(
-                "mutagen",
-                "sync",
-                "create",
-                "--no-global-configuration",
-                "--name",
-                name,
-                "--mode",
-                "two-way-safe",
-                "--symlink-mode",
-                "ignore",
-                "--ignore-vcs",
-                *ignores,
-                str(src),
-                HOST + ":" + REMOTE + name,
-            )
+            create(state)
         run("mutagen", "sync", "flush", name)
         check_session(sessions()[name], state)
         tick(root, state)
         run("mutagen", "sync", "flush", name)
         check_session(sessions()[name], state)
         (state / "active").write_text(str(root))
+        if mode in ("attach", "preview", "flush") and not (state / "git.json").exists():
+            from git_link import prepare
+
+            try:
+                prepare(root, state, [*SSH, HOST])
+            except (OSError, RuntimeError, sp.SubprocessError) as err:
+                print(
+                    "Git bootstrap unavailable, source mirror only:",
+                    err,
+                    file=sys.stderr,
+                )
         if mode == "attach":
             from history_copy import migrate
 

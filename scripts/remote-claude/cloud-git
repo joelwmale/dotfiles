@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Server side Git bootstrap and worktree discovery. Never check out over a mirror."""
+
+import hashlib
+import json
+import os
+import re
+import subprocess as sp
+import sys
+from pathlib import Path
+
+from bridge import EXACT, allowed
+from preview_names import label, worktrees
+
+os.umask(0o077)
+base = Path.home() / ".local/share/cloud-code"
+work = base / "work"
+here = Path(__file__).resolve().parent
+protected = {"main", "master", "develop", "production", "staging"}
+
+
+def git(root, *args, data=None):
+    return sp.check_output(["git", "-C", root, *args], input=data).decode().rstrip("\n")
+
+
+def check(ok, msg="Invalid Git workspace"):
+    if not ok:
+        sys.exit(msg)
+
+
+def safe(p):
+    return all(allowed(x) for x in Path(p).parts) and not any(
+        p.lower().startswith(i + "/") for i in EXACT if "/" in i
+    )
+
+
+def prepare(d):
+    name, sha, branch, repo = [d[k] for k in ("name", "sha", "branch", "repo")]
+    check(
+        re.fullmatch("cc-[a-z0-9-]{1,58}", name)
+        and re.fullmatch("[0-9a-f]{40}", sha)
+        and re.fullmatch(r"[\w.-]+/[\w.-]+", repo)
+    )
+    root = work / name
+    check(
+        root.is_dir() and root.resolve() == root and (base / (name + ".ready")).exists()
+    )
+    url = "https://github.com/" + repo + ".git"
+    if (root / ".git").exists():
+        check(
+            git(root, "remote", "get-url", "origin") == url
+            and git(root, "branch", "--show-current") == branch,
+            "Remote branch or origin changed. Review before continuing.",
+        )
+        return
+    stage = base / "git-stage" / name
+    stage.parent.mkdir(exist_ok=True)
+    if not stage.exists():
+        sp.run(["git", "clone", "-q", "--no-checkout", url, stage], check=True)
+    check(git(stage, "remote", "get-url", "origin") == url and stage.resolve() == stage)
+    if sp.run(
+        ["git", "-C", stage, "cat-file", "-e", sha + "^{commit}"], stderr=sp.DEVNULL
+    ).returncode:
+        git(stage, "fetch", "origin", sha)
+    ref = "refs/heads/" + branch
+    if branch:
+        git(stage, "check-ref-format", ref)
+        git(stage, "update-ref", ref, sha)
+        git(stage, "symbolic-ref", "HEAD", ref)
+        if git(stage, "branch", "-r", "--list", "origin/" + branch):
+            git(stage, "branch", "--set-upstream-to=origin/" + branch, branch)
+    else:
+        git(stage, "update-ref", "--no-deref", "HEAD", sha)
+    git(stage, "read-tree", sha)
+    deleted = set(d["deleted"])
+    paths = git(stage, "ls-files", "-z").split("\0")[:-1]
+    missing = [
+        p
+        for p in paths
+        if not safe(p) or (not os.path.lexists(root / p) and p not in deleted)
+    ]
+    if missing:
+        git(
+            stage,
+            "update-index",
+            "--skip-worktree",
+            "-z",
+            "--stdin",
+            data=b"".join(os.fsencode(x) + b"\0" for x in missing),
+        )
+    key = Path.home() / ".ssh/cloud-sign"
+    check(key.is_file(), "Missing server signing key")
+    meta = stage / ".git"
+    for k, v in {
+        "user.name": d["author"],
+        "user.email": d["email"],
+        "commit.gpgsign": "true",
+        "gpg.format": "ssh",
+        "user.signingkey": str(key),
+        "cloud.project": d["project"],
+        "push.default": "simple",
+    }.items():
+        git(stage, "config", "--local", k, v)
+    with (meta / "info/exclude").open("a") as f:
+        f.write("\n" + (here / "exclude").read_text() + "\n")
+    for hook in ["pre-commit", "pre-push"]:
+        h = meta / "hooks" / hook
+        h.write_text('#!/bin/sh\nexec "$HOME/.local/bin/cloud-git" ' + hook + "\n")
+        h.chmod(0o700)
+    if d["hooks"] and ".githooks/pre-commit" in paths:
+        hook = meta / "hooks/project-check"
+        hook.write_text(git(stage, "show", "HEAD:.githooks/pre-commit") + "\n")
+        hook.chmod(0o700)
+    meta.rename(root / ".git")
+
+
+def start(branch, source):
+    root = Path(
+        git(".", "rev-parse", "--path-format=absolute", "--git-common-dir")
+    ).parent
+    check(
+        root.parent == work
+        and branch.lower() not in protected
+        and re.fullmatch("[a-zA-Z0-9_][a-zA-Z0-9_./-]*", branch)
+    )
+    git(root, "check-ref-format", "--branch", branch)
+    project = git(root, "config", "cloud.project")
+    if not source:
+        source = git(
+            root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"
+        ).removeprefix("origin/")
+    git(root, "check-ref-format", "refs/heads/" + source)
+    git(
+        root,
+        "fetch",
+        "origin",
+        "refs/heads/" + source + ":refs/remotes/origin/" + source,
+    )
+    check(
+        not git(root, "ls-remote", "--heads", "origin", "refs/heads/" + branch),
+        "Branch already published",
+    )
+    name = (
+        "cc-"
+        + label(project + "-" + branch)[:32]
+        + "-"
+        + hashlib.sha256((root.name + "\0" + branch).encode()).hexdigest()[:12]
+    )
+    dest = work / name
+    check(not os.path.lexists(dest) and not (base / (name + ".ready")).exists())
+    git(
+        root,
+        "worktree",
+        "add",
+        "--no-track",
+        "-b",
+        branch,
+        dest,
+        "refs/remotes/origin/" + source,
+    )
+    (base / (name + ".ready")).touch()
+    print(dest)
+
+
+def inventory():
+    out = {}
+    for name in json.load(sys.stdin):
+        check(re.fullmatch("cc-[a-z0-9-]{1,58}", name))
+        root = work / name
+        if not (root / ".git").is_dir():
+            continue
+        rows = {}
+        unmanaged = False
+        for p, b, _ in worktrees(root)[1]:
+            path = Path(p)
+            if b and path.parent == work and (base / (path.name + ".ready")).is_file():
+                rows[path.name] = b
+            elif path != root:
+                unmanaged = True
+        out[name] = dict(
+            trees=rows,
+            unmanaged=unmanaged,
+            origin=git(root, "remote", "get-url", "origin"),
+            heads=dict(
+                x.split(" ", 1)
+                for x in git(
+                    root,
+                    "for-each-ref",
+                    "--format=%(refname:strip=2) %(objectname)",
+                    "refs/heads",
+                ).splitlines()
+            ),
+        )
+    print(json.dumps(out))
+
+
+def commit():
+    for p in git(".", "diff", "--cached", "--no-renames", "--name-only", "-z").split(
+        "\0"
+    )[:-1]:
+        check(safe(p), "Excluded path staged: " + p)
+    sp.run(
+        [
+            "gitleaks",
+            "git",
+            "--pre-commit",
+            "--staged",
+            "--config",
+            here / "scanner.toml",
+            "--redact",
+            "--no-banner",
+            "--ignore-gitleaks-allow",
+            ".",
+        ],
+        check=True,
+    )
+    hook = Path(git(".", "rev-parse", "--git-path", "hooks/project-check"))
+    if hook.exists():
+        sys.exit(sp.call([hook]))
+
+
+cmd, *args = sys.argv[1:]
+if cmd == "prepare":
+    prepare(json.load(sys.stdin))
+elif cmd == "inventory":
+    inventory()
+elif cmd == "start" and len(args) in (1, 2):
+    start(args[0], args[1] if len(args) > 1 else None)
+elif cmd == "pre-commit":
+    commit()
+elif cmd == "pre-push":
+    for line in sys.stdin:
+        local, sha, target, _ = line.split()
+        check(
+            target.startswith("refs/heads/")
+            and target[11:].lower() not in protected
+            and sha != "0" * 40,
+            "Protected push or deletion blocked",
+        )
+else:
+    sys.exit("cloud-git start BRANCH [BASE]")

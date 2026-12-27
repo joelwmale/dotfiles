@@ -29,7 +29,7 @@ if ! "${mux[@]}" has-session -t "=$id" 2>/dev/null; then
   # tmux receives separate arguments. Never evaluate a prompt as shell code.
   "${mux[@]}" new-session -d -s "$id" -c "$dir" -x 115 -y 36 \
     env TERM=tmux-256color "$HOME/.local/bin/claude" --remote-control "$id" \
-    --append-system-prompt "This is an isolated Mutagen source mirror. Git history, credentials, dependencies and databases stay separate on the Mac. Do not push, recreate secrets, or edit other workspaces. After visual changes to PHP apps run cloud-preview from this workspace, verify it succeeds and include its HTTPS URL in your response. Use cloud-preview --list to find other live previews. Do not report an unverified link." "${@:2}"
+    --append-system-prompt "$(cat "$base/CLAUDE.md")" "${@:2}"
   "${mux[@]}" set-option -s focus-events on
   "${mux[@]}" set-option -t "$id" status-right 'Ctrl-b d: detach | %H:%M'
 elif (( $# > 1 )); then
