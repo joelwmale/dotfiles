@@ -1,5 +1,6 @@
 import os
 import pty
+import stat
 import subprocess
 import sys
 import termios
@@ -7,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ghostty_io import PASTE, paste, translate
+from ghostty_io import PASTE, paste, relay, translate
 
 
 class Clipboard(unittest.TestCase):
@@ -35,6 +36,31 @@ class Clipboard(unittest.TestCase):
             paste(["ssh", "host"], "device"), b"\x1b[200~" + path + b"\x1b[201~"
         )
         self.assertEqual(output.call_args.kwargs["input"], png)
+
+    def test_private_socket_lifetime(self):
+        ssh = ["ssh", "-o", "StrictHostKeyChecking=yes", "user@host"]
+        command = [*ssh, "-tt", "cloud-session example attach"]
+        sockets = []
+
+        def verify(main, upload, device):
+            socket = Path(main[2])
+            self.assertEqual(main[1], "-S")
+            self.assertEqual(upload[1:3], main[1:3])
+            self.assertEqual(stat.S_IMODE(socket.parent.stat().st_mode), 0o700)
+            self.assertIn("ControlMaster=yes", main)
+            self.assertIn("ControlPersist=no", main)
+            self.assertIn("ControlMaster=no", upload)
+            self.assertEqual(main[-len(command) + 1 :], command[1:])
+            self.assertEqual(upload[-len(ssh) + 1 :], ssh[1:])
+            sockets.append(socket)
+            socket.touch()
+            return 255
+
+        with patch("ghostty_io.run_terminal", side_effect=verify):
+            for _ in range(2):
+                self.assertEqual(relay(command, ssh, "device"), 255)
+                self.assertFalse(sockets[-1].parent.exists())
+        self.assertNotEqual(*sockets)
 
     def test_relay_disconnect(self):
         master, slave = pty.openpty()

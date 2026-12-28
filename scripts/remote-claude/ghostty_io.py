@@ -8,6 +8,7 @@ import select
 import signal
 import subprocess as sp
 import sys
+import tempfile
 import termios
 import tty
 from pathlib import Path
@@ -90,6 +91,27 @@ def write(fd, data):
 
 
 def relay(command, ssh, device):
+    # One private control socket per terminal. Keep other SSH clients independent.
+    if command[0] != "ssh" or command[: len(ssh)] != ssh:
+        return run_terminal(command, ssh, device)
+    with tempfile.TemporaryDirectory(prefix="cc-", dir="/tmp") as folder:
+        socket = os.path.join(folder, "ssh")
+        main = [
+            "ssh",
+            "-S",
+            socket,
+            "-o",
+            "ControlMaster=yes",
+            "-o",
+            "ControlPersist=no",
+            *command[1:],
+        ]
+        # OpenSSH falls back to a fresh authenticated connection if the socket is missing.
+        upload = ["ssh", "-S", socket, "-o", "ControlMaster=no", *ssh[1:]]
+        return run_terminal(main, upload, device)
+
+
+def run_terminal(command, ssh, device):
     size = termios.tcgetwinsize(0)
     pid, master = pty.fork()
     if not pid:

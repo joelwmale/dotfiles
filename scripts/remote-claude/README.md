@@ -19,7 +19,9 @@ In Ghostty 1.4 on macOS, drag and press Command-C to copy the tmux
 selection over OSC 52. Shift-drag selects locally. Enter in tmux copy mode
 also copies. Command-V pastes text through Ghostty. For a screenshot or a
 copied image file it uploads one PNG (up to 16 MiB) to the SSH host and
-pastes a bracketed path into Claude without submitting. Wait for the image
+pastes a bracketed path into Claude without submitting. The upload reuses the
+terminal’s authenticated SSH connection through a private, per-session socket
+that is removed on disconnect. Wait for the image
 indicator. Pasting a literal Mac path or dragging a file is different.
 The private cache is outside projects. An hourly timer removes files older
 than 24 hours. Claude conversation history may retain submitted attachments.
