@@ -15,9 +15,19 @@ files locally.
 
 ## Mouse and reconnecting
 
-Use Shift-drag and Command-C for native Ghostty selection inside tmux.
-Plain drag selects inside tmux. Press Enter to copy or Ctrl-C to cancel
-in copy mode. Wheel scrolling moves one line per event in copy mode.
+In Ghostty 1.4 on macOS, drag and press Command-C to copy the tmux
+selection over OSC 52. Shift-drag selects locally. Enter in tmux copy mode
+also copies. Command-V pastes text through Ghostty. For a screenshot or a
+copied image file it uploads one PNG (up to 16 MiB) to the SSH host and
+pastes a bracketed path into Claude without submitting. Wait for the image
+indicator. Pasting a literal Mac path or dragging a file is different.
+The private cache is outside projects. An hourly timer removes files older
+than 24 hours. Claude conversation history may retain submitted attachments.
+
+The launcher uses Ghostty AppleScript to activate the cloudclaude key table
+for the attached TTY only and removes it on exit. Allow Ghostty automation
+if prompted. Reattach after reloading the Ghostty configuration.
+Wheel scrolling moves one line per event in copy mode.
 When SSH exits, the launcher restores the terminal. Run `claude` in the
 same checkout to reconnect after a network interruption.
 
@@ -112,6 +122,12 @@ the ignored host.local beside these scripts. Register the Mutagen login daemon
 and run ./install-agent and ./install-git-agent. Source shell.zsh last in interactive zsh.
 On Linux install authenticated Claude Code, tmux and the application toolchain.
 Copy session and preview to ~/.local/bin/cloud-session and ~/.local/bin/cloud-preview.
+Install cloud-image as ~/.local/bin/cloud-image and cloud-image-clean.service
+and cloud-image-clean.timer under ~/.config/systemd/user. Create the directory
+~/.cache/cloud-claude-images with mode 700 and enable the timer with
+`systemctl --user enable --now cloud-image-clean.timer`. Use the cloudclaude
+bindings from config/ghostty/config and keep ghostty.applescript, clipboard.js
+and ghostty_io.py with the local launcher.
 Copy cloud-mouse.conf, preview_names.py, cloud-git, bridge.py, exclude and scanner.toml alongside
 both Python launchers. Install Gitleaks on Linux. Authenticate gh on both hosts,
 run gh auth setup-git on Linux and create a dedicated Ed25519 signing key at

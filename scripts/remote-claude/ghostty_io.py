@@ -1,0 +1,134 @@
+"""Ghostty-only key table and SSH relay for explicit clipboard pastes."""
+
+import errno
+import os
+import pty
+import re
+import select
+import signal
+import subprocess as sp
+import sys
+import termios
+import tty
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PASTE = b"\x1b[9972~"
+
+
+def action(device, name):
+    if (
+        sys.platform != "darwin"
+        or os.environ.get("TERM_PROGRAM", "").lower() != "ghostty"
+    ):
+        return False
+    try:
+        return (
+            sp.check_output(
+                ["osascript", HERE / "ghostty.applescript", device, name],
+                timeout=3,
+                stderr=sp.DEVNULL,
+                stdin=sp.DEVNULL,
+            ).strip()
+            == b"true"
+        )
+    except (OSError, sp.SubprocessError):
+        return False
+
+
+def paste(ssh, device):
+    try:
+        data = sp.check_output(
+            ["osascript", "-l", "JavaScript", HERE / "clipboard.js"],
+            stdin=sp.DEVNULL,
+            stderr=sp.DEVNULL,
+            timeout=10,
+        )
+        if not data:
+            if not action(device, "paste_from_clipboard"):
+                raise ValueError("Text paste unavailable")
+            return b""
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("Image data unavailable")
+        path = sp.check_output(
+            [*ssh, "cloud-image"], input=data, timeout=35, stderr=sp.DEVNULL
+        ).strip()
+        if not re.fullmatch(
+            rb"/home/[\w.-]+/\.cache/cloud-claude-images/tmp[\w-]+\.png", path
+        ):
+            raise ValueError("Invalid upload response")
+        return b"\x1b[200~" + path + b"\x1b[201~"
+    except (OSError, sp.SubprocessError, ValueError):
+        sp.run(
+            [
+                "osascript",
+                "-e",
+                'display notification "Check the SSH connection and 16 MiB PNG limit." with title "Claude paste failed"',
+            ],
+            stdin=sp.DEVNULL,
+            stdout=sp.DEVNULL,
+            stderr=sp.DEVNULL,
+        )
+        return b""
+
+
+def translate(data, callback):
+    result = bytearray()
+    while PASTE in data:
+        chunk, _, data = data.partition(PASTE)
+        result.extend(chunk)
+        result.extend(callback())
+    for i in range(min(len(data), len(PASTE) - 1), 0, -1):
+        if data.endswith(PASTE[:i]):
+            return bytes(result) + data[:-i], data[-i:]
+    return bytes(result) + data, b""
+
+
+def write(fd, data):
+    while data:
+        data = data[os.write(fd, data) :]
+
+
+def relay(command, ssh, device):
+    size = termios.tcgetwinsize(0)
+    pid, master = pty.fork()
+    if not pid:
+        try:
+            termios.tcsetwinsize(0, size)
+            os.execvp(command[0], command)
+        finally:
+            os._exit(127)
+
+    def resize(*_):
+        termios.tcsetwinsize(master, termios.tcgetwinsize(0))
+
+    previous = signal.signal(signal.SIGWINCH, resize)
+    pending = b""
+    try:
+        tty.setraw(0, termios.TCSANOW)
+        while True:
+            readable, _, _ = select.select(
+                [master, 0], [], [], 0.04 if pending else None
+            )
+            if master in readable:
+                data = os.read(master, 65536)
+                if not data:
+                    break
+                write(1, data)
+            if 0 in readable:
+                data = os.read(0, 65536)
+                if not data:
+                    break
+                mapped, pending = translate(pending + data, lambda: paste(ssh, device))
+                write(master, mapped)
+            elif not readable:
+                write(master, pending)
+                pending = b""
+    except OSError as exc:
+        if exc.errno != errno.EIO:
+            raise
+    finally:
+        signal.signal(signal.SIGWINCH, previous)
+        os.close(master)
+        _, status = os.waitpid(pid, 0)
+    return os.waitstatus_to_exitcode(status)

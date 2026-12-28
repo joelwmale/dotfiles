@@ -154,3 +154,8 @@ keybind = cmd+shift+n=new_window
 
 # OSC 133 support for better prompt integration
 # Works with your zsh setup for semantic prompt markers
+
+# Only activated on the Ghostty surface attached to remote Claude.
+keybind = cloudclaude/cmd+c=copy_to_clipboard
+keybind = chain=text:\x1b[9971~
+keybind = cloudclaude/cmd+v=text:\x1b[9972~

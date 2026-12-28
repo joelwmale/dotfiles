@@ -6,10 +6,24 @@ import sys
 import termios
 
 
-def attach(command):
+def attach(command, ssh=None):
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd) if os.isatty(fd) else None
     try:
+        if ssh and saved is not None and os.isatty(1):
+            from ghostty_io import action, relay
+
+            device = os.ttyname(fd)
+            if action(device, "activate_key_table:cloudclaude"):
+                try:
+                    return relay(command, ssh, device)
+                finally:
+                    action(device, "deactivate_key_table")
+            if os.environ.get("TERM_PROGRAM", "").lower() == "ghostty":
+                print(
+                    "Ghostty shortcuts unavailable. Use Shift-drag and Command-C for native copy.",
+                    file=sys.stderr,
+                )
         return subprocess.call(command)
     finally:
         if saved is not None and os.isatty(sys.stdout.fileno()):

@@ -403,7 +403,7 @@ def launch():
     remote = shlex.join(["cloud-session", name, "attach", *sys.argv[2:]])
     from terminal_io import attach
 
-    code = attach(SSH + ["-tt", HOST, remote])
+    code = attach(SSH + ["-tt", HOST, remote], [*SSH, HOST])
     if code == 255:
         print("SSH disconnected. Run claude here to reconnect.", file=sys.stderr)
     sys.exit(code)
