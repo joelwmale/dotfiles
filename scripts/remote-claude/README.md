@@ -13,6 +13,14 @@ Use `claude --continue` to resume history after exit. SSH disconnects and Mac
 sleep do not stop a running process. Flush before powering down if you edited
 files locally.
 
+## Mouse and reconnecting
+
+Use Shift-drag and Command-C for native Ghostty selection inside tmux.
+Plain drag selects inside tmux. Press Enter to copy or Ctrl-C to cancel
+in copy mode. Wheel scrolling moves one line per event in copy mode.
+When SSH exits, the launcher restores the terminal. Run `claude` in the
+same checkout to reconnect after a network interruption.
+
 ## Sync and recovery
 
 - `claude-sync status` shows the checkout mapping, quarantined paths and Mutagen
@@ -104,7 +112,7 @@ the ignored host.local beside these scripts. Register the Mutagen login daemon
 and run ./install-agent and ./install-git-agent. Source shell.zsh last in interactive zsh.
 On Linux install authenticated Claude Code, tmux and the application toolchain.
 Copy session and preview to ~/.local/bin/cloud-session and ~/.local/bin/cloud-preview.
-Copy preview_names.py, cloud-git, bridge.py, exclude and scanner.toml alongside
+Copy cloud-mouse.conf, preview_names.py, cloud-git, bridge.py, exclude and scanner.toml alongside
 both Python launchers. Install Gitleaks on Linux. Authenticate gh on both hosts,
 run gh auth setup-git on Linux and create a dedicated Ed25519 signing key at
 ~/.ssh/cloud-sign on Linux. Keep the private key there. Install

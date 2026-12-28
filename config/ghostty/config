@@ -128,8 +128,8 @@ quit-after-last-window-closed = true
 
 # Advanced Features for Power Users
 
-# Copy on select (like tmux) - instantly copy selected text
-copy-on-select = true
+# Keep the clipboard unchanged until Command-C.
+copy-on-select = none
 
 # Window opacity (0.0-1.0) - see code underneath terminal
 # Uncomment to enable transparency

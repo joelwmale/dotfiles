@@ -35,6 +35,7 @@ elif (( $# > 1 )); then
   echo 'Already running. Use plain claude to reconnect without new arguments.' >&2
   exit 2
 fi
+"${mux[@]}" source-file "$HOME/.local/bin/cloud-mouse.conf"
 # Receive wheel events in tmux before the terminal converts them to history keys.
 "${mux[@]}" set-option -t "$id" mouse on
 "${mux[@]}" set-option -t "$id" status off

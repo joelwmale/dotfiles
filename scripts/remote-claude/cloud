@@ -401,7 +401,12 @@ def launch():
     if mode == "preview":
         return
     remote = shlex.join(["cloud-session", name, "attach", *sys.argv[2:]])
-    os.execvp("ssh", SSH + ["-tt", HOST, remote])
+    from terminal_io import attach
+
+    code = attach(SSH + ["-tt", HOST, remote])
+    if code == 255:
+        print("SSH disconnected. Run claude here to reconnect.", file=sys.stderr)
+    sys.exit(code)
 
 
 try:
