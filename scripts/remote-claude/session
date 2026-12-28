@@ -31,11 +31,11 @@ if ! "${mux[@]}" has-session -t "=$id" 2>/dev/null; then
     env TERM=tmux-256color "$HOME/.local/bin/claude" --remote-control "$id" \
     --append-system-prompt "$(cat "$base/CLAUDE.md")" "${@:2}"
   "${mux[@]}" set-option -s focus-events on
-  "${mux[@]}" set-option -t "$id" status-right 'Ctrl-b d: detach | %H:%M'
 elif (( $# > 1 )); then
   echo 'Already running. Use plain claude to reconnect without new arguments.' >&2
   exit 2
 fi
 # Receive wheel events in tmux before the terminal converts them to history keys.
 "${mux[@]}" set-option -t "$id" mouse on
+"${mux[@]}" set-option -t "$id" status off
 exec "${mux[@]}" attach-session -t "=$id"
