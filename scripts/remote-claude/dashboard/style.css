@@ -1,0 +1,150 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f4f5f8;
+  color: #152037;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+header {
+  background: #141e33;
+  color: white;
+  padding: 24px max(16px, calc(50% - 350px)) 28px;
+}
+header div,
+article div,
+nav,
+article aside {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+strong {
+  font-size: 18px;
+  letter-spacing: -0.6px;
+}
+i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: #70e6bd;
+  box-shadow:
+    9px 0 #70e6bd,
+    0 9px #70e6bd;
+  margin: 0 10px 6px 0;
+}
+h1 {
+  font-size: 33px;
+  letter-spacing: -1.5px;
+  margin: 23px 0 0;
+}
+p {
+  margin: 0;
+  color: #bec9de;
+  font-size: 14px;
+}
+main {
+  max-width: 732px;
+  padding: 18px 16px;
+  margin: auto;
+}
+nav {
+  justify-content: start;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+button,
+a,
+summary {
+  font: 600 14px system-ui;
+  cursor: pointer;
+}
+button,
+a {
+  padding: 11px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #526078;
+  text-decoration: none;
+}
+header button {
+  color: white;
+  background: #283650;
+}
+button[aria-pressed="true"],
+a {
+  color: #284bc8;
+  background: #e4eaff;
+}
+article {
+  background: white;
+  border: 1px solid #dfe3ec;
+  border-radius: 17px;
+  padding: 18px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 3px 6px #15203706;
+}
+h2 {
+  font-size: 21px;
+  letter-spacing: -0.6px;
+  margin: 0;
+}
+code {
+  display: block;
+  color: #58647a;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  margin: 4px 0 15px;
+}
+small,
+footer {
+  color: #606c82;
+  font-size: 13px;
+}
+span {
+  display: inline-block;
+  padding: 5px 9px;
+  margin: 0 5px 6px 0;
+  background: #edf1f7;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.good {
+  color: #116953;
+  background: #ddf7ef;
+}
+.warn {
+  color: #913915;
+  background: #ffecdc;
+}
+summary {
+  padding: 12px 0;
+}
+details div {
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  padding: 4px 0;
+}
+aside {
+  border-top: 1px solid #edf1f7;
+  margin-top: 12px;
+  padding-top: 14px;
+}
+aside a:last-child {
+  background: #234ac9;
+  color: white;
+}
+footer {
+  text-align: center;
+  padding: 12px;
+}

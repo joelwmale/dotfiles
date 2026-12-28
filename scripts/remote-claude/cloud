@@ -5,7 +5,6 @@ import json
 import os
 import re
 import select
-import shlex
 import subprocess as sp
 import sys
 import time
@@ -32,7 +31,7 @@ SSH = [
     "-o",
     "ConnectTimeout=8",
     "-o",
-    "ServerAliveInterval=20",
+    "ServerAliveInterval=5",
     "-o",
     "ServerAliveCountMax=3",
 ]
@@ -95,7 +94,7 @@ def sessions():
     return {s["name"]: s for s in json.loads(raw) or [] if s.get("name")}
 
 
-def check_session(s, state):
+def check_session(s, state, reconnecting=False):
     if (
         s["alpha"]["path"] != str(state / "source")
         or s["beta"]["path"] != REMOTE + state.name
@@ -109,7 +108,17 @@ def check_session(s, state):
         raise RuntimeError(
             "Ignore configuration changed. Review Mutagen before resuming."
         )
-    if s.get("conflicts") or s.get("paused") or s.get("lastError"):
+    if (
+        s.get("conflicts")
+        or s.get("paused")
+        or (
+            not reconnecting
+            and (
+                s.get("lastError")
+                or any(s[k].get("connected") is False for k in ("alpha", "beta"))
+            )
+        )
+    ):
         raise RuntimeError(
             "Mutagen paused, offline or conflicted. Check mutagen sync list -l "
             + state.name
@@ -250,12 +259,51 @@ def launch():
         return
     if sys.argv[1:] == ["watch"]:
         watch()
+    if sys.argv[1:] == ["phone"]:
+        command = "(codex login status || codex login --device-auth) && codex remote-control start && codex remote-control pair"
+        sys.exit(sp.call([*SSH, "-tt", HOST, command]))
+    if sys.argv[1:] == ["board"]:
+        domain = sp.check_output(
+            [*SSH, HOST, "cat .local/share/cloud-code/domain"], text=True
+        ).strip()
+        if not re.fullmatch("[a-z0-9.-]+", domain):
+            raise RuntimeError("Invalid domain")
+        sp.run(["open", "https://dashboard." + domain + "/"], check=True)
+        return
     root, name = locate(Path.cwd().resolve())
     state = BASE / name
     state.mkdir(exist_ok=True)
     if state.is_symlink():
         raise RuntimeError("Invalid state directory")
     mode = sys.argv[1] if len(sys.argv) > 1 else "status"
+    from reconnect import connect as terminal, flush, MISSING
+
+    agent = "codex" if mode == "codex" else "claude"
+    if mode == "codex":
+        mode = "attach"
+
+    def same_branch():
+        return locate(root) == (root, name)
+
+    if (
+        mode == "attach"
+        and not sys.argv[2:]
+        and (state / "active").is_file()
+        and (state / "active").read_text() == str(root)
+    ):
+        # The launch agents already handle sync, previews and Git in the background.
+        try:
+            check_session(sessions()[name], state)
+            if (state / "error").exists() or (BASE / "git-error").exists():
+                print("Sync needs review. See claude-sync status.", file=sys.stderr)
+        except (KeyError, RuntimeError, OSError, sp.SubprocessError):
+            print(
+                "Sync unconfirmed. Reattaching to the existing server copy only. Check claude-sync status.",
+                file=sys.stderr,
+            )
+        result = terminal([*SSH, HOST], name, agent, guard=same_branch)
+        if result != MISSING:
+            sys.exit(result)
     show_browser = False
     if mode in ("attach", "preview"):
         if sys.argv[2:] == ["--live"] and mode == "preview":
@@ -318,16 +366,16 @@ def launch():
                 "Session missing. Inspect the workspace before resyncing."
             )
         if s:
-            check_session(s, state)
+            check_session(s, state, reconnecting=True)
         else:
             run(*SSH, HOST, "cloud-session", name, "prepare")
             src.mkdir(exist_ok=True)
             tick(root, state)
             create(state)
-        run("mutagen", "sync", "flush", name)
+        flush(name, lambda: check_session(sessions()[name], state, reconnecting=True))
         check_session(sessions()[name], state)
         tick(root, state)
-        run("mutagen", "sync", "flush", name)
+        flush(name, lambda: check_session(sessions()[name], state, reconnecting=True))
         check_session(sessions()[name], state)
         (state / "active").write_text(str(root))
         if mode in ("attach", "preview", "flush") and not (state / "git.json").exists():
@@ -341,7 +389,7 @@ def launch():
                     err,
                     file=sys.stderr,
                 )
-        if mode == "attach":
+        if mode == "attach" and agent == "claude":
             from history_copy import migrate
 
             try:
@@ -400,16 +448,17 @@ def launch():
             )
     if mode == "preview":
         return
-    remote = shlex.join(["cloud-session", name, "attach", *sys.argv[2:]])
-    from terminal_io import attach
-
-    code = attach(SSH + ["-tt", HOST, remote], [*SSH, HOST])
-    if code == 255:
-        print("SSH disconnected. Run claude here to reconnect.", file=sys.stderr)
-    sys.exit(code)
+    sys.exit(
+        terminal(
+            [*SSH, HOST], name, agent, start=True, args=sys.argv[2:], guard=same_branch
+        )
+    )
 
 
 try:
     launch()
-except (RuntimeError, OSError, sp.SubprocessError) as e:
-    sys.exit(f"{e}\nLocal fallback: claude-local")
+except KeyboardInterrupt:
+    sys.exit(130)
+except (RuntimeError, OSError, sp.SubprocessError, KeyError) as e:
+    fallback = "codex-local" if sys.argv[1:2] == ["codex"] else "claude-local"
+    sys.exit(f"{e}\nLocal fallback: {fallback}")

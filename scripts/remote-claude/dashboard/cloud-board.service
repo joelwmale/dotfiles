@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh private development dashboard
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/.local/share/cloud-code/board/collect.py
+UMask=0077
+NoNewPrivileges=true
+Nice=10
+TimeoutStartSec=120

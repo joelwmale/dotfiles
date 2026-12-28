@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh development activity
+[Timer]
+OnStartupSec=5
+OnUnitInactiveSec=30
+AccuracySec=2
+[Install]
+WantedBy=timers.target

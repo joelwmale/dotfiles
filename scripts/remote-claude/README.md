@@ -160,3 +160,35 @@ The local text scan is heuristic. Resumed conversations can be incomplete and
 contain old paths. Verify the current files before acting on previous context.
 This imports history only. It does not copy settings, skills, API keys, git
 history or tool connections, and it does not live-sync future conversations.
+
+## Reconnect and mobile access
+
+Plain `claude` or `codex` tries the running project and branch first. The Mac's
+background agents reconcile files and Git separately. Reattach can show a stale
+server copy while offline. Check `claude-sync status` before editing if warned.
+SSH retries only reattach and never resubmit prompts. Ctrl-b then d detaches.
+Use `codex-local` for native Codex. Codex arguments and pipes stay local.
+
+Run `codex-phone` in a fresh Ghostty shell to sign in on the server and request
+a short-lived mobile pairing code. This requires the Codex CLI on the host
+and a managed daemon set up with `codex app-server daemon bootstrap`.
+The experimental integration uses the server's Unix socket. Only work started
+there can continue independently of the Mac. Claude and Codex share a checkout
+for a given branch. Use separate worktrees for simultaneous edits.
+
+## Read-only dashboard
+
+`claude-dashboard` opens the private dashboard over the preview network. The
+collector publishes only metadata. Agent states are best-effort, GitHub data
+covers up to 75 open same-repository PRs per repo, and file lists omit sensitive
+names and stop at 100 entries. Counts exclude untracked file contents.
+
+Install dashboard/collect.py under ~/.local/share/cloud-code/board. Create a
+public subdirectory there for app.js, style.css and index.html (installed as
+index.php for the preview host). Grant the web user traversal and read access
+only to the published assets. Link the unused dashboard preview name to that
+public directory. Keep pulls.json and the script outside the web root. Install
+both cloud-board units in ~/.config/systemd/user, reload the user manager and
+enable cloud-board.timer. Verify the preview host restricts access to trusted
+devices before publishing. Disable the timer and unlink the dashboard name to
+retire the board.

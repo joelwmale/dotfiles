@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Build a read-only snapshot of managed workspaces outside their web roots."""
+
+import datetime as dt
+import json
+import os
+import re
+import subprocess as sp
+import time
+from pathlib import Path
+
+base = Path.home() / ".local/share/cloud-code"
+public = base / "board/public"
+work = base / "work"
+registry = base / "previews"
+cache = base / "board/pulls.json"
+identity = re.compile(r"cc-[a-z0-9-]{1,58}")
+repo_url = re.compile(r"https://github\.com/([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)")
+os.umask(0o077)
+
+
+def run(*cmd, cwd=None, timeout=6):
+    try:
+        r = sp.run(
+            cmd,
+            stdout=sp.PIPE,
+            stderr=sp.DEVNULL,
+            cwd=cwd,
+            timeout=timeout,
+            env=dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0"),
+        )
+        if r.returncode == 0:
+            return r.stdout.decode(errors="replace").rstrip("\n")
+    except (OSError, sp.TimeoutExpired):
+        pass
+    return None
+
+
+def read(file):
+    try:
+        return json.loads(file.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save(file, payload, visible=False):
+    tmp = file.with_suffix(".new")
+    tmp.write_text(json.dumps(payload))
+    if visible:
+        tmp.chmod(0o644)
+    tmp.replace(file)
+
+
+def checks(items):
+    states = {
+        x.get("conclusion") or x.get("state") or x.get("status") for x in items or []
+    }
+    if states & {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"}:
+        return "Failed"
+    if not states:
+        return ""
+    return "Passed" if states <= {"SUCCESS", "SKIPPED", "NEUTRAL"} else "Pending"
+
+
+def pulls(repo, memo):
+    previous = memo.get(repo, {})
+    if time.time() - previous.get("at", 0) < 180:
+        return previous
+    result = run(
+        "gh",
+        "pr",
+        "list",
+        "-R",
+        repo,
+        "--limit",
+        "75",
+        "--json",
+        "number,headRefName,isCrossRepository,isDraft,statusCheckRollup,reviewDecision",
+        timeout=12,
+    )
+    if result is None:
+        return {"failed": True}
+    rows = {}
+    for p in json.loads(result):
+        if p["isCrossRepository"]:
+            continue
+        rows[p["headRefName"]] = dict(
+            number=int(p["number"]),
+            checks=checks(p.get("statusCheckRollup")),
+            draft=p["isDraft"],
+            review=p.get("reviewDecision", ""),
+        )
+    memo[repo] = dict(at=int(time.time()), rows=rows)
+    return memo[repo]
+
+
+def sessions():
+    output = run(
+        "tmux",
+        "-L",
+        "cloud-code",
+        "list-panes",
+        "-a",
+        "-F",
+        "#{session_name} #{pane_id} #{session_attached} #{pane_dead}",
+    )
+    result = {}
+    for row in (output or "").splitlines():
+        key, pane, clients, dead = row.rsplit(" ", 3)
+        name = key.removeprefix("codex-")
+        if not identity.fullmatch(name) or dead == "1":
+            continue
+        # Only classify known UI indicators. Never write captured text to disk.
+        screen = (
+            run(
+                "tmux",
+                "-L",
+                "cloud-code",
+                "capture-pane",
+                "-p",
+                "-S",
+                "-14",
+                "-t",
+                pane,
+            )
+            or ""
+        )
+        tail = "\n".join(screen.strip().splitlines()[-12:]).lower()
+        state = "Running"
+        if re.search(
+            r"do you want to (?:proceed|allow)|would you like to run the following command|enter to confirm|esc to cancel.*tab to amend",
+            tail,
+        ):
+            state = "Approval"
+        elif "esc to interrupt" in tail or "esc to stop" in tail:
+            state = "Working"
+        result.setdefault(name, []).append(
+            dict(
+                name="Codex" if key != name else "Claude",
+                state=state,
+                attached=int(clients) > 0,
+            )
+        )
+    return result
+
+
+def traffic(root, git):
+    raw = git(
+        "status", "--porcelain=v1", "--no-renames", "-z", "--untracked-files=normal"
+    )
+    if raw is None:
+        return None
+    stats = {}
+    for line in (
+        git(
+            "diff",
+            "--numstat",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-z",
+            "HEAD",
+            "--",
+        )
+        or ""
+    ).split("\0"):
+        parts = line.split("\t", 2)
+        if len(parts) == 3 and parts[0].isdigit():
+            stats[parts[2]] = [int(parts[0]), int(parts[1])]
+    names = [x for x in raw.split("\0") if x]
+    sensitive = re.compile(
+        r"(?i)(?:^|/)(?:\.env[^/]*|credentials[^/]*|secrets?[^/]*|[^/]*\.(?:pem|key|sql|db|sqlite3?)(?:\.gz)?)(?:/|$)"
+    )
+    visible = [x for x in names if not sensitive.search(x[3:])]
+    return dict(
+        total=len(names),
+        files=[
+            dict(path=x[3:], kind=x[:2].strip(), counts=stats.get(x[3:]))
+            for x in visible[:100]
+        ],
+        added=sum(x[0] for x in stats.values()),
+        removed=sum(x[1] for x in stats.values()),
+    )
+
+
+def preview(name, root, domain):
+    meta = read(registry / (name + ".json"))
+    if meta.get("root") == str(root) and re.fullmatch(
+        "[a-z0-9-]+", meta.get("slug", "")
+    ):
+        url = "https://" + meta["slug"] + "." + domain
+        status = run(
+            "curl",
+            "-sS",
+            "--max-time",
+            "4",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            url + "/",
+        )
+        return dict(
+            url=url, state="Ready" if status and status[0] in "23" else "Check preview"
+        )
+    if (registry / (name + ".log")).exists():
+        running = run("systemctl", "--user", "is-active", "cloud-prepare-" + name)
+        return dict(state="Building" if running == "active" else "Build failed")
+    return dict(state="No preview")
+
+
+def collect():
+    domain = (base / "domain").read_text().strip()
+    if not re.fullmatch("[a-z0-9.-]+", domain):
+        raise ValueError("Invalid domain")
+    agents = sessions()
+    memo = read(cache)
+    cards = []
+    for root in sorted(work.iterdir()):
+        key = root.name
+        if (
+            not identity.fullmatch(key)
+            or root.is_symlink()
+            or not (base / (key + ".ready")).is_file()
+        ):
+            continue
+
+        def git(*args):
+            return run("git", "-c", "core.fsmonitor=false", *args, cwd=root)
+
+        origin = git("remote", "get-url", "origin") or ""
+        match = repo_url.fullmatch(origin)
+        repo = match[1].removesuffix(".git") if match else ""
+        branch = (
+            git("branch", "--show-current") or git("rev-parse", "--short", "HEAD") or ""
+        )
+        project = git("config", "cloud.project") or key[3:-13]
+        info = pulls(repo, memo) if repo and branch else {}
+        commit = (git("log", "-1", "--format=%h %ct") or "").split()
+        change = traffic(root, git) if branch else None
+        cards.append(
+            dict(
+                project=project,
+                branch=branch,
+                repo=repo,
+                pr=info.get("rows", {}).get(branch),
+                githubError=bool(info.get("failed")),
+                agents=agents.get(key, []),
+                preview=preview(key, root, domain),
+                changes=change,
+                commit=commit[0] if commit else "",
+                when=int(commit[1]) if len(commit) == 2 else 0,
+            )
+        )
+    save(cache, memo)
+    save(
+        public / "state.json",
+        dict(time=int(dt.datetime.now().timestamp()), cards=cards),
+        True,
+    )
+
+
+if __name__ == "__main__":
+    collect()

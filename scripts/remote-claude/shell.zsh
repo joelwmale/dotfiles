@@ -10,3 +10,15 @@ function claude {
 }
 function claude-sync { "$HOME/Code/dotfiles/scripts/remote-claude/cloud" "$@"; }
 function claude-preview { claude-sync preview "$@"; }
+
+# Preserve local CLI subcommands, scripting and desktop integration.
+function codex-local { command codex "$@"; }
+function codex {
+    if [[ ! -t 0 || ! -t 1 || $# -ne 0 ]]; then
+        codex-local "$@"
+        return
+    fi
+    "$HOME/Code/dotfiles/scripts/remote-claude/cloud" codex
+}
+function codex-phone { claude-sync phone; }
+function claude-dashboard { claude-sync board; }

@@ -17,26 +17,40 @@ case "${1:-attach}" in
     fi
     [[ -d $dir && ! -L $dir ]]
     exit ;;
-  attach) ;;
+  attach) agent=claude; verb=start ;;
+  start|resume) verb=$1; agent=$2; shift ;;
   *) exit 64 ;;
 esac
 [[ -e $base/$id.ready && -d $dir && ! -L $dir ]] || exit 1
+case "$agent" in
+  claude) target="$id" ;;
+  codex) target="codex-$id" ;;
+  *) exit 64 ;;
+esac
 # tmux checks the SSH client terminal even for detached session creation.
 if [[ -z ${TERM:-} || $TERM == dumb ]] || ! infocmp "$TERM" >/dev/null 2>&1; then
   export TERM=xterm-256color
 fi
-if ! "${mux[@]}" has-session -t "=$id" 2>/dev/null; then
-  # tmux receives separate arguments. Never evaluate a prompt as shell code.
-  "${mux[@]}" new-session -d -s "$id" -c "$dir" -x 115 -y 36 \
-    env TERM=tmux-256color "$HOME/.local/bin/claude" --remote-control "$id" \
-    --append-system-prompt "$(cat "$base/CLAUDE.md")" "${@:2}"
+if ! "${mux[@]}" has-session -t "=$target" 2>/dev/null; then
+  [[ "$verb" == start ]] || exit 42
+  if [[ "$agent" == codex ]]; then
+    "$HOME/.local/bin/codex" login status >/dev/null 2>&1 || {
+      echo "Run codex-phone in a fresh Mac shell to sign in to Vultr first." >&2
+      exit 1
+    }
+    cmd=("$HOME/.local/bin/codex" --remote unix:// -C "$dir" -s workspace-write -a on-request)
+  else
+    cmd=("$HOME/.local/bin/claude" --remote-control "$id" --append-system-prompt "$(cat "$base/CLAUDE.md")")
+  fi
+  "${mux[@]}" new-session -d -s "$target" -c "$dir" -x 115 -y 36 \
+    env TERM=tmux-256color "${cmd[@]}" "${@:2}"
   "${mux[@]}" set-option -s focus-events on
 elif (( $# > 1 )); then
-  echo 'Already running. Use plain claude to reconnect without new arguments.' >&2
+  echo 'Already running. Use the same launcher to reconnect without new arguments.' >&2
   exit 2
 fi
 "${mux[@]}" source-file "$HOME/.local/bin/cloud-mouse.conf"
 # Receive wheel events in tmux before the terminal converts them to history keys.
-"${mux[@]}" set-option -t "$id" mouse on
-"${mux[@]}" set-option -t "$id" status off
-exec "${mux[@]}" attach-session -t "=$id"
+"${mux[@]}" set-option -t "$target" mouse on
+"${mux[@]}" set-option -t "$target" status off
+exec "${mux[@]}" attach-session -t "=$target"
