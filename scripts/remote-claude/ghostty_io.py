@@ -73,14 +73,34 @@ def paste(ssh, device):
         return b""
 
 
+SWITCH = b"\x1b[9973~"
+
+
+def switch():
+    sp.Popen(
+        [sys.executable, HERE / "companion.py", "pick"],
+        stdin=sp.DEVNULL,
+        stdout=sp.DEVNULL,
+        stderr=sp.DEVNULL,
+        start_new_session=True,
+    )
+
+
 def translate(data, callback):
     result = bytearray()
-    while PASTE in data:
+    while PASTE in data or SWITCH in data:
+        if SWITCH in data and (
+            PASTE not in data or data.index(SWITCH) < data.index(PASTE)
+        ):
+            chunk, _, data = data.partition(SWITCH)
+            result.extend(chunk)
+            switch()
+            continue
         chunk, _, data = data.partition(PASTE)
         result.extend(chunk)
         result.extend(callback())
     for i in range(min(len(data), len(PASTE) - 1), 0, -1):
-        if data.endswith(PASTE[:i]):
+        if data.endswith((PASTE[:i], SWITCH[:i])):
             return bytes(result) + data[:-i], data[-i:]
     return bytes(result) + data, b""
 

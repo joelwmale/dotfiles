@@ -259,6 +259,19 @@ def launch():
         return
     if sys.argv[1:] == ["watch"]:
         watch()
+    if sys.argv[1:2] == ["jump"]:
+        from reconnect import connect as jump
+
+        _, _, key, agent = sys.argv
+        if not re.fullmatch(r"cc-[a-z0-9-]{1,64}", key) or agent not in (
+            "claude",
+            "codex",
+        ):
+            sys.exit("Invalid session")
+        result = jump([*SSH, HOST], key, agent)
+        if result == 42:
+            sys.exit("Session ended. Open the project to start a new one.")
+        sys.exit(result)
     if sys.argv[1:] == ["phone"]:
         command = "(codex login status || codex login --device-auth) && codex remote-control start && codex remote-control pair"
         sys.exit(sp.call([*SSH, "-tt", HOST, command]))

@@ -192,3 +192,42 @@ both cloud-board units in ~/.config/systemd/user, reload the user manager and
 enable cloud-board.timer. Verify the preview host restricts access to trusted
 devices before publishing. Disable the timer and unlink the dashboard name to
 retire the board.
+
+## Sleep, sessions and Mac actions
+
+Use a fresh Ghostty tab after updating the launcher. Leave the attachment open
+over sleep. SSH failures retry indefinitely with an eight-second maximum delay
+between attempts. Ctrl-C during a retry delay stops the loop. Ctrl-b then d
+detaches deliberately. A missing session, changed project branch or VPS reboot
+requires manual relaunch. No prompt is replayed on a retry.
+
+Command-P at the Ghostty zsh prompt or in a new managed attachment opens the
+searchable live-session picker in a separate tab. Type part of a project,
+branch or agent name and press Return. The picker uses fzf and the latest
+dashboard snapshot. The shell command is sessions-cloud. Esc cancels.
+Selecting a session attaches directly to Vultr without changing local branches
+or waiting for sync. Check cloud-health before editing a stale checkout.
+
+Install install-companion on the Mac by running it from this directory. It
+registers a per-user background job. The job keeps one outbound SSH channel
+to cloud-mac listen and caches dashboard metadata under the existing local
+state directory. Only the Mac can approve an action. In managed remote
+directories use open . for Finder, code . for Visual Studio Code, open with
+an HTTPS address for the browser, preview for the registered site, and
+pbcopy for up to 64 KiB of UTF-8 text. The Mac must be awake and connected.
+Actions expire rather than queue overnight. Never send secrets through this
+bridge. For preview links the private network must also be available.
+
+On the host install cloud-mac and cloud-event under ~/.local/bin. Link open,
+code, pbcopy and preview to cloud-mac. Keep any legacy preview executable as
+preview-original. Install agent-hooks.json under ~/.local/share/cloud-code
+before updating cloud-session. New Claude sessions record the last completed
+turn or permission request, without recording hook payloads. Existing sessions
+and Codex use estimated activity from the dashboard. Notifications depend on
+macOS settings. Brief activity can fall between polls. No actions run from
+notification text. CI status reflects the dashboard's GitHub polling interval.
+
+cloud-health reports disk space, commits outside local origin tracking refs,
+quarantined files, edits, older workspaces without agents and Mutagen status.
+The report never closes a session or removes a worktree. Verify remote refs
+before deciding whether to push or clean up.

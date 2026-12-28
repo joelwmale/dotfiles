@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""User-only Unix socket, active only during an outbound Mac SSH session."""
+
+import fcntl, json, os, socket, sys, time, select
+from pathlib import Path
+
+os.umask(0o077)
+base = Path.home() / ".local/share/cloud-code"
+sock = str(base / "mac.sock")
+board = base / "board/public/state.json"
+
+
+def listen():
+    with (base / "mac.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as server:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        Path(sock).unlink(missing_ok=True)
+        server.bind(sock)
+        server.listen(5)
+        last = 0
+        while True:
+            if time.monotonic() - last >= 10:
+                try:
+                    state = json.loads(board.read_bytes())
+                except (OSError, ValueError):
+                    state = {}
+                for card in state.get("cards", []):
+                    try:
+                        stamp, kind = (
+                            (base / "events" / card["key"]).read_text().split()
+                        )
+                        card["event"] = [int(stamp), kind]
+                    except (ValueError, OSError):
+                        pass
+                print(json.dumps({"snapshot": state}), flush=True)
+                if (
+                    not select.select([sys.stdin], [], [], 30)[0]
+                    or sys.stdin.buffer.readline(16) != b"ack\n"
+                ):
+                    return
+                last = time.monotonic()
+            ready = select.select([server, sys.stdin], [], [], 2)[0]
+            if sys.stdin in ready:
+                return
+            if server not in ready:
+                continue
+            with server.accept()[0] as client:
+                try:
+                    client.settimeout(4)
+                    data = client.makefile("rb").readline(525000)
+                    msg = json.loads(data)
+                    print(json.dumps({"request": msg}), flush=True)
+                    if not select.select([sys.stdin], [], [], 50)[0]:
+                        return
+                    client.sendall(sys.stdin.buffer.readline(128))
+                except (OSError, ValueError):
+                    continue
+
+
+def request(action, args):
+    root = (base / "work").resolve()
+    if action == "preview" and (args or root not in Path.cwd().parents):
+        legacy = Path.home() / ".local/bin/preview-original"
+        os.execv(legacy, [str(legacy), *args])
+    if not root in Path.cwd().parents:
+        sys.exit("Use this from a managed workspace")
+    key = Path.cwd().relative_to(root).parts[0]
+    if not (base / (key + ".ready")).is_file():
+        sys.exit("Unknown workspace")
+    if action == "pbcopy" and not args:
+        value = sys.stdin.buffer.read(65537).decode("utf8")
+        if len(value.encode()) > 65536:
+            sys.exit("Text limit is 64 KiB")
+    elif action in ("code", "open") and args in ([], ["."]):
+        value = str(Path.cwd().relative_to(root / key))
+    elif action == "open" and len(args) == 1 and args[0].startswith("https://"):
+        action, value = "url", args[0]
+    elif action == "preview" and not args:
+        meta = base / "previews" / (key + ".json")
+        if not meta.exists():
+            sys.exit("Run cloud-preview to prepare this site first")
+        value = json.loads(meta.read_text())["url"]
+    else:
+        sys.exit(
+            "Supported commands are open ., code ., open https://..., preview and pbcopy"
+        )
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(50)
+        client.connect(sock)
+        client.sendall(
+            json.dumps(dict(action=action, key=key, value=value)).encode() + b"\n"
+        )
+        if client.makefile("rb").readline() != b"ok\n":
+            sys.exit("Mac action declined or unavailable")
+
+
+if __name__ == "__main__":
+    action = Path(sys.argv[0]).name
+    try:
+        if action == "cloud-mac" and sys.argv[1:] == ["listen"]:
+            listen()
+        else:
+            request(action, sys.argv[1:])
+    except (OSError, ValueError):
+        sys.exit("Mac unavailable or invalid request")

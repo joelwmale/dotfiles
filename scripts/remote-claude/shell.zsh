@@ -22,3 +22,10 @@ function codex {
 }
 function codex-phone { claude-sync phone; }
 function claude-dashboard { claude-sync board; }
+function sessions-cloud { /opt/homebrew/bin/python3 "$HOME/Code/dotfiles/scripts/remote-claude/companion.py" pick; }
+function cloud-health { /opt/homebrew/bin/python3 "$HOME/Code/dotfiles/scripts/remote-claude/companion.py" health; }
+if [[ -o interactive && "$TERM_PROGRAM" == ghostty ]]; then
+    function _cloud_picker { sessions-cloud; zle redisplay; }
+    zle -N _cloud_picker
+    bindkey $'\e[9973~' _cloud_picker
+fi

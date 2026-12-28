@@ -7,6 +7,7 @@ import os
 import re
 import subprocess as sp
 import time
+import shutil
 from pathlib import Path
 
 base = Path.home() / ".local/share/cloud-code"
@@ -238,8 +239,15 @@ def collect():
         info = pulls(repo, memo) if repo and branch else {}
         commit = (git("log", "-1", "--format=%h %ct") or "").split()
         change = traffic(root, git) if branch else None
+        pending = (
+            git("rev-list", "--count", "HEAD", "--not", "--remotes=origin")
+            if branch
+            else None
+        )
         cards.append(
             dict(
+                key=key,
+                pending=int(pending) if pending and pending.isdigit() else None,
                 project=project,
                 branch=branch,
                 repo=repo,
@@ -255,7 +263,11 @@ def collect():
     save(cache, memo)
     save(
         public / "state.json",
-        dict(time=int(dt.datetime.now().timestamp()), cards=cards),
+        dict(
+            time=int(dt.datetime.now().timestamp()),
+            cards=cards,
+            freeGiB=round(shutil.disk_usage(base).free / 2**30, 1),
+        ),
         True,
     )
 

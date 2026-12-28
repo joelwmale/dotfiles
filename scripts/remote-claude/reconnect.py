@@ -1,5 +1,6 @@
 """Attach only to existing tmux sessions after a network interruption."""
 
+import itertools
 import shlex
 import subprocess as sp
 import sys
@@ -11,13 +12,16 @@ MISSING = 42
 
 
 def connect(ssh, name, agent, *, start=False, args=(), guard=lambda: True):
-    for delay in (0, 1, 2, 4, 8, 12, 15):
+    for delay in itertools.chain((0, 1, 2, 4), itertools.repeat(8)):
         if delay:
             print(
-                f"SSH interrupted. Reconnecting in {delay}s (Ctrl-C to stop)…",
+                f"\r\033[KReconnecting in {delay}s · Ctrl-C to stop",
+                end="",
+                flush=True,
                 file=sys.stderr,
             )
             time.sleep(delay)
+            print("\r\033[K", end="", file=sys.stderr, flush=True)
         if not guard():
             raise RuntimeError("Checkout changed. Reopen from the original branch.")
         verb = "start" if start and not delay else "resume"
@@ -30,7 +34,6 @@ def connect(ssh, name, agent, *, start=False, args=(), guard=lambda: True):
             if delay and code == MISSING:
                 raise RuntimeError("Session ended. Launch again when ready.")
             return code
-    raise RuntimeError("SSH still unavailable. Launch again when connected.")
 
 
 def flush(name, validate):

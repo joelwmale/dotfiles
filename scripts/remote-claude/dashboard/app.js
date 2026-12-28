@@ -78,6 +78,7 @@ function render() {
         a.state === "Approval" ? "warn" : "good",
       );
     if (!c.agents.length) add(card, "span", "No session");
+    if (c.pending) add(card, "span", c.pending + " ahead of known origin refs");
     if (c.githubError) add(card, "span", "GitHub unavailable", "warn");
     if (c.pr) {
       add(
@@ -158,7 +159,9 @@ async function refresh() {
     snapshot = await response.json();
     render();
     status.textContent =
-      (Date.now() / 1000 - snapshot.time > 120 ? "Stale snapshot" : "Vultr") +
+      (Date.now() / 1000 - snapshot.time > 120
+        ? "Stale snapshot"
+        : "Vultr · " + snapshot.freeGiB + " GiB free") +
       " · Updated " +
       age(snapshot.time);
   } catch {
