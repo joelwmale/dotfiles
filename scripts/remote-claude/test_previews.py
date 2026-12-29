@@ -28,6 +28,32 @@ class Names(unittest.TestCase):
         with self.assertRaises(ValueError):
             select(rows, "unknown")
 
+    def test_managed_clone_uses_project_name_not_folder(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        from preview_names import worktrees
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "cc-demo-web-0123456789ab"
+            linked = root.parent / "cc-demo-web-feat-cart-0123456789ab"
+
+            def git(*args):
+                subprocess.run(["git", "-C", root, *args], check=True)
+
+            root.mkdir()
+            git("init", "-q", "-b", "master")
+            identity = ("-c", "user.name=t", "-c", "user.email=t@example.test")
+            git(*identity, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x")
+            git("worktree", "add", "-q", "-b", "feat/new-cart", str(linked))
+            self.assertEqual(worktrees(linked)[1][1][2], "cc-demo-web-0123456789ab-feat-new-cart")
+
+            git("config", "--local", "cloud.project", "demo-web")
+            project, trees = worktrees(linked)
+            self.assertEqual(project, "demo-web")
+            self.assertEqual([t[2] for t in trees], ["demo-web", "demo-web-feat-new-cart"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -54,7 +54,13 @@ def worktrees(root):
             )
         )
     primary = items[0][0]
-    project = label(primary.name)
+    # Server clones live in cc-<project>-<hash> folders and record the real name.
+    recorded = sp.run(
+        ["git", "-C", root, "config", "--local", "--get", "cloud.project"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    project = label(recorded or primary.name)
     return project, [
         (str(path), branch, suggest(project, branch, path == primary, path.name))
         for path, branch in items
