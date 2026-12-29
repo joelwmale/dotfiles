@@ -8,7 +8,27 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ghostty_io import PASTE, paste, relay, translate
+from ghostty_io import PASTE, ScrollCursor, paste, relay, translate
+
+
+class Scrollback(unittest.TestCase):
+    def test_scroll_redraw_and_return_at_every_split(self):
+        c = ScrollCursor
+        stream = c.SCROLL + b"history" + c.SHOW + c.LIVE + b"prompt"
+        expected = c.HIDE + b"history" + c.HIDE + c.SHOW + b"prompt"
+        for i in range(len(stream)):
+            cursor = c()
+            self.assertEqual(
+                cursor.feed(stream[:i]) + cursor.feed(stream[i:]), expected
+            )
+
+    def test_preserves_app_hidden_cursor_and_other_titles(self):
+        c = ScrollCursor()
+        title = b"\x1b]0;project\x07"
+        self.assertEqual(
+            c.feed(c.HIDE + c.SCROLL + title + c.LIVE), c.HIDE * 2 + title + c.HIDE
+        )
+        self.assertEqual(c.feed(c.SHOW), c.SHOW)
 
 
 class Clipboard(unittest.TestCase):

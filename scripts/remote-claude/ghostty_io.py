@@ -105,6 +105,42 @@ def translate(data, callback):
     return bytes(result) + data, b""
 
 
+class ScrollCursor:
+    """Consume tmux state titles and suppress cursor redraws in scrollback."""
+
+    SCROLL = b"\x1b]0;Cloud Code (scrollback)\x07"
+    LIVE = b"\x1b]0;Cloud Code (live)\x07"
+    SHOW = b"\x1b[?25h"
+    HIDE = b"\x1b[?25l"
+    tokens = (SCROLL, LIVE, SHOW, HIDE)
+    pattern = re.compile(b"|".join(map(re.escape, tokens)))
+
+    def __init__(self):
+        self.scrolling = False
+        self.visible = True
+        self.pending = b""
+
+    def replace(self, match):
+        token = match[0]
+        if token in (self.SCROLL, self.LIVE):
+            self.scrolling = token == self.SCROLL
+        else:
+            self.visible = token == self.SHOW
+        return self.HIDE if self.scrolling or not self.visible else self.SHOW
+
+    def feed(self, data):
+        data = self.pending + data
+        self.pending = b""
+        # PTY reads can split an escape sequence anywhere.
+        start = data.rfind(b"\x1b", -len(self.SCROLL))
+        if start >= 0:
+            tail = data[start:]
+            if any(len(tail) < len(t) and t.startswith(tail) for t in self.tokens):
+                self.pending = tail
+                data = data[:start]
+        return self.pattern.sub(self.replace, data)
+
+
 def write(fd, data):
     while data:
         data = data[os.write(fd, data) :]
@@ -132,6 +168,7 @@ def relay(command, ssh, device):
 
 
 def run_terminal(command, ssh, device):
+    cursor = ScrollCursor()
     size = termios.tcgetwinsize(0)
     pid, master = pty.fork()
     if not pid:
@@ -156,7 +193,7 @@ def run_terminal(command, ssh, device):
                 data = os.read(master, 65536)
                 if not data:
                     break
-                write(1, data)
+                write(1, cursor.feed(data))
             if 0 in readable:
                 data = os.read(0, 65536)
                 if not data:
