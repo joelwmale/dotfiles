@@ -262,7 +262,14 @@ def connect(path, state):
 def launch():
     if sys.argv[1:] == ["git"]:
         from git_link import recover
+        from push_config import push
 
+        failed = BASE / "config-error"
+        try:
+            push(HOME / ".claude", BASE, [*SSH, HOST])
+            failed.unlink(missing_ok=True)
+        except (RuntimeError, ValueError, OSError, sp.SubprocessError) as e:
+            failed.write_text("Claude config not sent: " + str(e))
         with lock(BASE):
             err = BASE / "git-error"
             try:
@@ -384,8 +391,9 @@ def launch():
     if mode not in ("status", "flush", "preview", "attach"):
         raise RuntimeError("Usage: claude-sync status|flush|preview|git")
     if mode == "status":
-        if (BASE / "git-error").exists():
-            print((BASE / "git-error").read_text())
+        for problem in ("git-error", "config-error"):
+            if (BASE / problem).exists():
+                print((BASE / problem).read_text())
         print(root, "->", HOST + ":" + REMOTE + name)
         if (state / "blocked.json").exists():
             for path in json.loads((state / "blocked.json").read_text()):

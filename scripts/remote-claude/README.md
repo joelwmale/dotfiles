@@ -60,6 +60,22 @@ same checkout to reconnect after a network interruption.
 - To stop a project, move its <id>/active file outside the state directory,
   then pause its Mutagen session. Keep the mirror and worktree for recovery.
 
+## Claude instructions on the server
+
+The Mac's one-minute Git job also mirrors ~/.claude/CLAUDE.md, rules, agents, hooks
+and your own skills to the server whenever they change. From settings.json it
+sends only hooks, denied commands, attribution and auto mode soft_deny. Edit
+them on the Mac. The push stops if Gitleaks finds a secret or if it would replace
+a file made on the server. `claude-sync status` shows the reason.
+
+guard.py runs as a hook in every server session. It refuses commands that change
+the branch of a synced folder and reports switches made by scripts. It also hands
+running sessions any instructions that changed after they started, so an edit
+does not need a restart.
+
+Run MySQL-backed tests with `cloud-test COMMAND`. It needs test-grants.sql applied
+once as MySQL root: `ssh root@HOST 'mysql < /home/USER/.local/share/cloud-code/test-grants.sql'`.
+
 ## Private previews
 
 Launching Claude in a Laravel checkout with a public/index.php and composer.lock
@@ -136,7 +152,7 @@ and cloud-image-clean.timer under ~/.config/systemd/user. Create the directory
 `systemctl --user enable --now cloud-image-clean.timer`. Use the cloudclaude
 bindings from config/ghostty/config and keep ghostty.applescript, clipboard.js
 and ghostty_io.py with the local launcher.
-Copy cloud-mouse.conf, preview_names.py, cloud-git, bridge.py, exclude and scanner.toml alongside
+Copy cloud-config, cloud-test, chromium, guard.py, cloud-mouse.conf, preview_names.py, cloud-git, bridge.py, exclude and scanner.toml alongside
 both Python launchers. Install Gitleaks on Linux. Authenticate gh on both hosts,
 run gh auth setup-git on Linux and create a dedicated Ed25519 signing key at
 ~/.ssh/cloud-sign on Linux. Keep the private key there. Install

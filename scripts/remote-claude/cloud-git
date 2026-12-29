@@ -45,6 +45,8 @@ def prepare(d):
     )
     url = "https://github.com/" + repo + ".git"
     if (root / ".git").exists():
+        # guard.py reads this to keep the folder on one branch.
+        (base / (name + ".branch")).write_text(branch)
         check(
             git(root, "remote", "get-url", "origin") == url
             and git(root, "branch", "--show-current") == branch,
@@ -110,6 +112,7 @@ def prepare(d):
         hook.write_text(git(stage, "show", "HEAD:.githooks/pre-commit") + "\n")
         hook.chmod(0o700)
     meta.rename(root / ".git")
+    (base / (name + ".branch")).write_text(branch)
 
 
 def start(branch, source):
@@ -156,6 +159,7 @@ def start(branch, source):
         dest,
         "refs/remotes/origin/" + source,
     )
+    (base / (name + ".branch")).write_text(branch)
     (base / (name + ".ready")).touch()
     print(dest)
 

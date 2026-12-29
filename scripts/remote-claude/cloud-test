@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Run a project's tests against its own MySQL test database on the server.
+
+cloud-test php artisan test --filter=Something
+"""
+
+import fcntl
+import getpass
+import os
+import re
+import subprocess as sp
+import sys
+from pathlib import Path
+from xml.etree import ElementTree
+
+SOCKET = "/var/run/mysqld/mysqld.sock"
+GRANTS = ".local/share/cloud-code/test-grants.sql"
+
+
+def database(root):
+    for name in ("phpunit.xml", "phpunit.xml.dist"):
+        if (root / name).is_file():
+            env = {
+                e.get("name"): e.get("value")
+                for e in ElementTree.parse(root / name).iterfind("./php/*")
+                if e.tag in ("env", "server")
+            }
+            return env.get("DB_CONNECTION"), env.get("DB_DATABASE") or ""
+    sys.exit("No phpunit.xml here. Run this from the project root.")
+
+
+def main(command):
+    if not command:
+        sys.exit("cloud-test COMMAND, such as: cloud-test php artisan test")
+    connection, name = database(Path.cwd())
+    if connection != "mysql":
+        os.execvp(command[0], command)
+    if not re.fullmatch(r"[a-z0-9_]+_test[a-z0-9_]*", name):
+        sys.exit(f"Refusing to run: {name or 'no database'} is not a test database.")
+    made = sp.run(
+        ["mysql", "-e", f"CREATE DATABASE IF NOT EXISTS `{name}`"],
+        capture_output=True,
+        text=True,
+    )
+    if made.returncode:
+        sys.exit(
+            f"{made.stderr.strip()}\nAsk the user to run ~/{GRANTS} as MySQL root."
+        )
+    folder = Path.home() / ".local/share/cloud-code/test-locks"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    with (folder / name).open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"Waiting for another test run on {name}", file=sys.stderr)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        env = dict(
+            os.environ,
+            DB_HOST="localhost",
+            DB_SOCKET=SOCKET,
+            DB_USERNAME=getpass.getuser(),
+            DB_PASSWORD="",
+        )
+        return sp.call(command, env=env)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

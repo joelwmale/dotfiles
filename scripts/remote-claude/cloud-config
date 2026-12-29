@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Install the Claude config sent by the Mac. Only touches files it installed before."""
+
+import json
+import os
+import re
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+os.umask(0o077)
+ALLOWED = re.compile(r"CLAUDE\.md|(rules|agents|hooks|skills)/(?!synced(/|$)).+")
+
+
+def install(stream, home):
+    claude = home / ".claude"
+    record = home / ".local/share/cloud-code/managed-config.json"
+    before = set(json.loads(record.read_text())) if record.is_file() else set()
+    files = {}
+    with tarfile.open(fileobj=stream, mode="r|gz") as archive:
+        for item in archive:
+            if not item.isfile() or ".." in Path(item.name).parts:
+                sys.exit("Unexpected archive entry")
+            files[item.name] = (archive.extractfile(item).read(), item.mode & 0o700)
+    managed = json.loads(files.pop("managed-settings.json")[0])
+    for name, (data, _) in files.items():
+        target = claude / name
+        if not ALLOWED.fullmatch(name):
+            sys.exit("Unexpected path " + name)
+        if name not in before and target.exists() and target.read_bytes() != data:
+            sys.exit("Not overwriting a file made on the server: " + str(target))
+    record.write_text(json.dumps(sorted(before | set(files))))
+    for name, (data, mode) in files.items():
+        write(claude / name, data, mode)
+    for name in before - set(files):
+        (claude / name).unlink(missing_ok=True)
+        parent = (claude / name).parent
+        while parent != claude and not any(parent.iterdir()):
+            parent.rmdir()
+            parent = parent.parent
+    merge(claude / "settings.json", managed)
+    record.write_text(json.dumps(sorted(files)))
+
+
+def write(target, data, mode):
+    if target.is_file() and target.read_bytes() == data:
+        target.chmod(mode)
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.name}.{os.getpid()}")
+    temporary.write_bytes(data)
+    temporary.chmod(mode)
+    temporary.replace(target)
+
+
+def merge(path, managed):
+    settings = json.loads(path.read_text()) if path.is_file() else {}
+    updated = json.loads(json.dumps(settings))
+    updated["attribution"] = managed["attribution"]
+    updated["hooks"] = managed["hooks"]
+    updated.setdefault("permissions", {})["deny"] = managed["deny"]
+    updated.setdefault("autoMode", {})["soft_deny"] = managed["soft_deny"]
+    if updated == settings:
+        return
+    if path.is_file():
+        backup = path.with_name(f"settings.json.before-{int(time.time())}")
+        if not list(path.parent.glob("settings.json.before-*")):
+            backup.write_bytes(path.read_bytes())
+    write(path, (json.dumps(updated, indent=2) + "\n").encode(), 0o600)
+
+
+if __name__ == "__main__":
+    install(sys.stdin.buffer, Path.home())
