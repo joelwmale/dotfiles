@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from preview_names import label, worktrees
+from preview_names import label, pr_worktree, suggest, worktrees
 
 os.umask(0o077)
 home = Path.home()
@@ -155,13 +155,34 @@ if assets:
     args = args[1:]
 mutex = (registry / "deploy.lock").open("a")
 fcntl.flock(mutex, fcntl.LOCK_EX)
-if args:
+if args[:1] == ["--pr"]:
+    if len(args) != 2 or assets:
+        sys.exit("Usage: cloud-preview --pr NUMBER")
+    cwd, name, project, hint = pr_worktree(args[1], base, home)
+    args = [name, project, hint]
+    os.chdir(cwd)
+elif args:
     name = args[0]
 else:
     # Resolve nested directories, including a real linked server worktree.
     cwd = Path.cwd()
     name = next((p.name for p in [cwd, *cwd.parents] if p.parent == base / "work"), "")
     if (
+        name
+        and not (registry / (name + ".json")).exists()
+        and (base / "work" / name / ".git").is_dir()
+    ):
+        cwd = base / "work" / name
+        project = label(
+            sp.check_output(
+                ["git", "-C", cwd, "config", "--local", "cloud.project"], text=True
+            ).strip()
+        )
+        branch = sp.check_output(
+            ["git", "-C", cwd, "branch", "--show-current"], text=True
+        ).strip()
+        args = [name, project, suggest(project, branch, True, cwd.name)]
+    elif (
         name
         and not (registry / (name + ".json")).exists()
         and (base / "work" / name / ".git").is_file()
@@ -203,7 +224,7 @@ else:
     _, project, hint = args
     if label(project) != project or hint != label(hint):
         sys.exit("Invalid preview label")
-    root = cwd if not sys.argv[1:] else base / "work" / name
+    root = cwd if not sys.argv[1:] or sys.argv[1] == "--pr" else base / "work" / name
     slug = hint
     reserved = {r["slug"] for r in records()}
     if (

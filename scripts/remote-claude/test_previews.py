@@ -31,3 +31,84 @@ class Names(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PullRequests(unittest.TestCase):
+    def test_invalid_number_and_fork_rejected_before_fetch(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from preview_names import pr_worktree
+
+        with patch("preview_names.sp.check_output") as run:
+            with self.assertRaises(SystemExit):
+                pr_worktree("--help", Path("/base"), Path("/home"))
+            run.assert_not_called()
+            run.side_effect = [
+                "/base/work/demo/.git",
+                "demo",
+                "https://github.com/org/demo.git",
+                '{"state":"OPEN","isCrossRepository":true,"headRefOid":"abc"}',
+            ]
+            with self.assertRaisesRegex(SystemExit, "same-repository"):
+                pr_worktree("7", Path("/base"), Path("/home"))
+            self.assertEqual(run.call_count, 4)
+
+    def test_pr_is_detached_reused_and_never_resets_edits(self):
+        import json
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from preview_names import pr_worktree
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            base = home / "base"
+            repo = base / "work/demo"
+            repo.mkdir(parents=True)
+            run = subprocess.check_output
+
+            def git(*args):
+                return run(["git", "-C", repo, *args], text=True).strip()
+
+            git("init", "-q", "-b", "main")
+            git("config", "cloud.project", "demo")
+            git("remote", "add", "origin", "https://github.com/org/demo.git")
+            (repo / "page").write_text("original")
+            git("add", "page")
+            git(
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "initial",
+            )
+            sha = git("rev-parse", "HEAD")
+            (repo / "page").write_text("in progress")
+
+            def output(args, **kwargs):
+                if args[0] == "gh":
+                    return json.dumps(
+                        {"state": "OPEN", "isCrossRepository": False, "headRefOid": sha}
+                    )
+                if args[1] == "fetch":
+                    return git("update-ref", args[-1].split(":")[1], sha)
+                return run(args, cwd=repo, **kwargs)
+
+            with patch("preview_names.sp.check_output", side_effect=output):
+                result = pr_worktree("7", base, home)
+                dest, _, _, hint = result
+                self.assertEqual(hint, "demo-pr-7")
+                self.assertEqual((dest / "page").read_text(), "original")
+                self.assertEqual(pr_worktree("7", base, home), result)
+                (dest / "page").write_text("edited")
+                with self.assertRaisesRegex(SystemExit, "modified"):
+                    pr_worktree("7", base, home)
+                self.assertEqual((dest / "page").read_text(), "edited")
+                self.assertEqual((repo / "page").read_text(), "in progress")

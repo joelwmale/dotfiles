@@ -81,6 +81,12 @@ its own sync session on first use. The first site to claim a hostname keeps it.
 Subsequent claims get a unique suffix. A new worktree is never provisioned just
 because it appeared in a listing. Folder removal does not delete server data.
 
+For a trusted open PR in the same repository, ask Claude to preview PR #7 or
+run `! cloud-preview --pr 7`. This executes project build scripts on Vultr.
+A detached snapshot under ~/Code/cloud-previews is reused for the same head
+commit. A new revision gets a separate URL and database. Snapshots stay on
+Vultr. Use cloud-git start for editable worktrees that sync to the Mac.
+
 Inside Claude, run `! cloud-preview` to wait for a verified URL, or ask Claude
 for the preview link from the mobile app. `! cloud-preview --list` lists the
 registered sites. For a Git worktree created on the VPS under ~/Code, run
@@ -140,6 +146,9 @@ lingering. Install preview-instructions.md as ~/.local/share/cloud-code/CLAUDE.m
 if that location is unused. The host requires a private HTTPS nginx wildcard
 with a document root symlink per hostname label under ~/.local/share/rt-preview,
 www-data ACLs, PHP-FPM and an existing, restricted private network listener.
+For large Inertia response headers the private PHP location uses
+`fastcgi_buffer_size 32k;`, `fastcgi_buffers 8 16k;` and
+`fastcgi_busy_buffers_size 64k;`. Test with `nginx -t` before reloading.
 Set the private wildcard suffix in ~/.local/share/cloud-code/domain and optionally
 the lowercase MySQL project slug in mysql-project alongside it. No personal host,
 keys or project data belong in this repository.

@@ -120,7 +120,7 @@ __pycache__
 .history
 build
 dist
-coverage
+/coverage
 target
 storage
 bootstrap/cache

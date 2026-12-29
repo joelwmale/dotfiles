@@ -9,7 +9,7 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
-from bridge import EXACT, allowed
+from bridge import allowed, excluded_path
 from preview_names import label, worktrees
 
 os.umask(0o077)
@@ -29,9 +29,7 @@ def check(ok, msg="Invalid Git workspace"):
 
 
 def safe(p):
-    return all(allowed(x) for x in Path(p).parts) and not any(
-        p.lower().startswith(i + "/") for i in EXACT if "/" in i
-    )
+    return all(allowed(x) for x in Path(p).parts) and not excluded_path(p)
 
 
 def prepare(d):
@@ -175,6 +173,8 @@ def inventory():
             path = Path(p)
             if b and path.parent == work and (base / (path.name + ".ready")).is_file():
                 rows[path.name] = b
+            elif not b and path.parent == Path.home() / "Code/cloud-previews":
+                continue  # Detached PR snapshots are intentionally server-only.
             elif path != root:
                 unmanaged = True
         out[name] = dict(

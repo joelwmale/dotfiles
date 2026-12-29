@@ -1,7 +1,9 @@
-import tempfile, unittest
+import tempfile
+import unittest
 from pathlib import Path
-from policy import local_only
+
 from bridge import allowed
+from policy import local_only
 
 
 class Policy(unittest.TestCase):
@@ -39,3 +41,31 @@ class Policy(unittest.TestCase):
             (checkout / ".dev.yml").unlink()
             (root / ".dev.yml").write_text("projects:\n - demo-web\n - ../invalid")
             self.assertTrue(local_only(checkout))
+
+
+class Coverage(unittest.TestCase):
+    def test_only_root_report_is_ignored(self):
+        from bridge import files, reconcile
+
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder).resolve()
+            local, mirror = state / "local", state / "mirror"
+            mirror.mkdir()
+            source = [
+                "app/Actions/Coverage/Record.php",
+                "resources/js/components/coverage/my.tsx",
+            ]
+            for name in source + [
+                "coverage/index.html",
+                "app/Coverage/.env",
+                "app/Coverage/test.sqlite",
+            ]:
+                path = local / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("sample")
+            self.assertCountEqual(files(local), source)
+            self.assertFalse(reconcile(local, mirror, state))
+            self.assertCountEqual(files(mirror), source)
+            (mirror / source[0]).write_text("remote")
+            self.assertFalse(reconcile(local, mirror, state))
+            self.assertEqual((local / source[0]).read_text(), "remote")

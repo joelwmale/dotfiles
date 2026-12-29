@@ -14,8 +14,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RULES = (HERE / "exclude").read_text().splitlines()
 EXACT = {r.lower() for r in RULES if "*" not in r}
+ROOT_RULES = {"/" + r.lstrip("/") for r in EXACT if "/" in r}
 GLOBS = [r.lower() for r in RULES if "*" in r]
 LIMIT = 16 * 1024 * 1024
+
+
+def excluded_path(rel):
+    path = "/" + rel.lower()
+    return any(path == rule or path.startswith(rule + "/") for rule in ROOT_RULES)
 
 
 def allowed(name):
@@ -41,12 +47,12 @@ def files(root):
             d
             for d in dirs
             if allowed(d)
-            and str(prefix / d).lower() not in EXACT
+            and not excluded_path(str(prefix / d))
             and not (parent / d).is_symlink()
         ]
         for name in names:
             rel = str(prefix / name)
-            if allowed(name) and rel.lower() not in EXACT:
+            if allowed(name) and not excluded_path(rel):
                 yield rel
 
 
@@ -172,11 +178,7 @@ def reconcile(local, mirror, state, guard=None):
             parts = Path(rel).parts
             if not parts or Path(rel).is_absolute() or ".." in parts:
                 raise RuntimeError("Invalid path")
-            if not all(allowed(k) for k in parts) or any(
-                rel.lower() == i or rel.lower().startswith(i + "/")
-                for i in EXACT
-                if "/" in i
-            ):
+            if not all(allowed(k) for k in parts) or excluded_path(rel):
                 continue
             a, b = local / rel, mirror / rel
             if a.is_symlink() or b.is_symlink() or a.is_dir() or b.is_dir():

@@ -2,6 +2,8 @@
 
 For PHP applications with public/index.php, run cloud-preview from the current workspace after visual changes. Wait for a successful check and include the resulting HTTPS link in your response. Report the failure if provisioning fails. Run cloud-preview --list for other registered workspaces. Use the current directory, even if two worktrees have similar ticket numbers. Never copy a production environment or database to make a preview work.
 
+For a requested preview of a trusted pull request, run cloud-preview --pr NUMBER from the managed project and return the verified HTTPS URL. This builds an isolated, detached snapshot of the open same-repository PR on Vultr. Never switch the synced checkout, edit the snapshot, or substitute the current branch. Builds run project code as your user. Do not run untrusted changes. For follow-up edits use cloud-git start with the PR head branch as BASE, then preview that editable worktree.
+
 # Git on the development host
 
 Follow the project's instructions for tickets, naming, tests, commits and PR targets. If a required integration is unavailable, ask for the existing ticket and branch name. If git rev-parse --show-toplevel fails, this is a mirror only. Never initialise Git there.
