@@ -186,6 +186,16 @@ contain old paths. Verify the current files before acting on previous context.
 This imports history only. It does not copy settings, skills, API keys, git
 history or tool connections, and it does not live-sync future conversations.
 
+## Bringing a conversation back to the Mac
+
+Run `claude-here` in a project or its vultr-* folder to continue the latest
+server conversation on the Mac, with Claude in Chrome and the Mac's MCP servers.
+`claude-here --list` shows the choices and `claude-here ID` picks one. In a
+vultr-* folder this includes conversations from the project it was started from.
+It copies the conversation, tool output included, with server paths rewritten.
+Later messages do not go back. Work in one copy at a time, and treat the Mac as
+the only Git writer for that branch until its commits are pushed.
+
 ## Reconnect and mobile access
 
 Plain `claude` or `codex` tries the running project and branch first. The Mac's

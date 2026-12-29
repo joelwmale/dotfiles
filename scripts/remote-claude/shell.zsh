@@ -9,6 +9,8 @@ function claude {
     "$HOME/Code/dotfiles/scripts/remote-claude/cloud" attach "$@"
 }
 function claude-sync { "$HOME/Code/dotfiles/scripts/remote-claude/cloud" "$@"; }
+# Continue this project's server conversation natively, with Chrome.
+function claude-here { claude-sync here "$@"; }
 function claude-preview { claude-sync preview "$@"; }
 
 # Preserve local CLI subcommands, scripting and desktop integration.

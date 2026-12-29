@@ -313,6 +313,12 @@ def launch():
     if state.is_symlink():
         raise RuntimeError("Invalid state directory")
     mode = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if mode == "here":
+        from history_return import bring, workspaces
+
+        names, folders = workspaces(BASE, root, name)
+        bring(root, names, folders, [*SSH, HOST], sys.argv[2:])
+        return
     if mode == "import-parent":
         from history_copy import import_parent
 
