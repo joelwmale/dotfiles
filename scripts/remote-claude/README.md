@@ -231,3 +231,11 @@ cloud-health reports disk space, commits outside local origin tracking refs,
 quarantined files, edits, older workspaces without agents and Mutagen status.
 The report never closes a session or removes a worktree. Verify remote refs
 before deciding whether to push or clean up.
+
+## Links in Ghostty
+
+Hold Shift and Command while hovering over a visible URL, then click to
+open it in the default Mac browser. Shift lets Ghostty handle the mouse
+while tmux has capture enabled. For OSC 8 links with custom labels,
+the dedicated tmux configuration advertises Ghostty hyperlink support.
+Detach and reattach an existing client once to negotiate this capability.
