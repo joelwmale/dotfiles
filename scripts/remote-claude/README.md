@@ -13,6 +13,9 @@ Use `claude --continue` to resume history after exit. SSH disconnects and Mac
 sleep do not stop a running process. Flush before powering down if you edited
 files locally.
 
+Short forms: `c` claude, `cl` claude-local, `ch` claude-here, `cs` claude-sync,
+`cpv` claude-preview and `cdb` claude-dashboard.
+
 ## Mouse and reconnecting
 
 In Ghostty 1.4 on macOS, drag and press Command-C to copy the tmux
