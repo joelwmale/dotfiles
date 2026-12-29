@@ -87,7 +87,13 @@ def locate(path):
                 return root, key
     slug = re.sub("[^a-z0-9]+", "-", root.name.lower()).strip("-")[:32] or "project"
     key = hashlib.sha256(f"{HOST}\0{root}\0{branch}".encode()).hexdigest()[:12]
-    return root, f"cc-{slug}-{key}"
+    name = f"cc-{slug}-{key}"
+    alias = BASE / "relocations" / name
+    if alias.exists():
+        from relocation import resolve
+
+        return root, resolve(BASE, alias, root, branch, HOST, git)
+    return root, name
 
 
 def run(*args):

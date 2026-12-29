@@ -293,3 +293,12 @@ Mac and Vultr history. It leaves originals in place and skips existing copies.
 This is a snapshot. It does not merge later turns into imported conversations.
 Use `claude --resume` to choose history on a new launch, or /resume inside a
 running session.
+
+## Relocated checkouts
+
+The Mac launcher can reuse a previously synced checkout after a move. In the
+local remote-claude state directory, a relocations file named for the new
+workspace ID contains the prior workspace ID. Its active path must point to
+the new checkout. The launcher verifies the path, branch, SSH host and Git
+origin before using the previous workspace. Each mapping covers one branch.
+Keep relocation files outside source control.
