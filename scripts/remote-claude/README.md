@@ -1,7 +1,7 @@
 # Remote Claude for macOS
 
 Open a new Ghostty window in a trusted project and run `claude`. Confirm the
-workspace prompt after reviewing the path. Use Ctrl-b then d to detach, or close
+workspace prompt after reviewing the path. Use Command-Escape to detach, or close
 the terminal. Run `claude` again to attach. A fresh prompt can be passed on
 first launch. Use `claude-local` for native execution. Pipes, print mode,
 version and ordinary account management commands stay local.
@@ -166,7 +166,7 @@ history or tool connections, and it does not live-sync future conversations.
 Plain `claude` or `codex` tries the running project and branch first. The Mac's
 background agents reconcile files and Git separately. Reattach can show a stale
 server copy while offline. Check `claude-sync status` before editing if warned.
-SSH retries only reattach and never resubmit prompts. Ctrl-b then d detaches.
+SSH retries only reattach and never resubmit prompts. Command-Escape detaches.
 Use `codex-local` for native Codex. Codex arguments and pipes stay local.
 
 Run `codex-phone` in a fresh Ghostty shell to sign in on the server and request
@@ -197,7 +197,7 @@ retire the board.
 
 Use a fresh Ghostty tab after updating the launcher. Leave the attachment open
 over sleep. SSH failures retry indefinitely with an eight-second maximum delay
-between attempts. Ctrl-C during a retry delay stops the loop. Ctrl-b then d
+between attempts. Ctrl-C during a retry delay stops the loop. Command-Escape
 detaches deliberately. A missing session, changed project branch or VPS reboot
 requires manual relaunch. No prompt is replayed on a retry.
 

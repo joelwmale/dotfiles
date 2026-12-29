@@ -161,3 +161,5 @@ keybind = chain=text:\x1b[9971~
 keybind = cloudclaude/cmd+v=text:\x1b[9972~
 keybind = cmd+p=text:\x1b[9973~
 keybind = cloudclaude/cmd+p=text:\x1b[9973~
+# Detach tmux without pressing Control (reserved for dictation).
+keybind = cloudclaude/cmd+escape=text:\x02\x64
