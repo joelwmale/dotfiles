@@ -300,6 +300,12 @@ def launch():
     if state.is_symlink():
         raise RuntimeError("Invalid state directory")
     mode = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if mode == "import-parent":
+        from history_copy import import_parent
+
+        with lock(state):
+            import_parent(root, state, [*SSH, HOST])
+        return
     from reconnect import connect as terminal, flush, MISSING
 
     agent = "codex" if mode == "codex" else "claude"
@@ -394,9 +400,11 @@ def launch():
         if s:
             check_session(s, state, reconnecting=True)
         else:
+            print("Preparing workspace and scanning local source…", flush=True)
             run(*SSH, HOST, "cloud-session", name, "prepare")
             src.mkdir(exist_ok=True)
             tick(root, state)
+            print("Starting safe file sync…", flush=True)
             create(state)
         flush(name, lambda: check_session(sessions()[name], state, reconnecting=True))
         check_session(sessions()[name], state)
@@ -408,6 +416,7 @@ def launch():
             from git_link import prepare
 
             try:
+                print("Preparing Git history on Vultr…", flush=True)
                 prepare(root, state, [*SSH, HOST])
             except (OSError, RuntimeError, sp.SubprocessError) as err:
                 print(

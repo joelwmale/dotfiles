@@ -23,3 +23,19 @@ class Policy(unittest.TestCase):
             file.write_text("local_only: false # explicit")
             self.assertFalse(local_only(child))
             self.assertFalse(allowed(".dev.yml"))
+
+    def test_parent_allowlist(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            checkout = root / "demo-web"
+            (checkout / ".git").mkdir(parents=True)
+            (root / ".dev.yml").write_text("projects:\n  - demo-web\n")
+            self.assertTrue(local_only(root))
+            self.assertTrue(local_only(root / "demo-app"))
+            self.assertTrue(local_only(root / "wt" / "demo-web"))
+            self.assertFalse(local_only(checkout / "app"))
+            (checkout / ".dev.yml").write_text("local_only: true")
+            self.assertTrue(local_only(checkout))
+            (checkout / ".dev.yml").unlink()
+            (root / ".dev.yml").write_text("projects:\n - demo-web\n - ../invalid")
+            self.assertTrue(local_only(checkout))

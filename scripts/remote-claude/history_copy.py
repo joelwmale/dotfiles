@@ -59,6 +59,18 @@ def parts(x, root):
             if b.get("type") == "text" and isinstance(b.get("text"), str)
         )
     if (
+        role == "user"
+        and x.get("promptSource") == "typed"
+        and isinstance(content, str)
+        and len(content) > 24000
+    ):
+        content = re.sub(
+            r'<pasted_content id="([a-zA-Z0-9_-]+)">.*?</pasted_content id="\1">',
+            "[Large pasted context omitted during import]",
+            content,
+            flags=re.S,
+        )
+    if (
         not isinstance(content, str)
         or not content.strip()
         or len(content) > 24000
@@ -73,6 +85,12 @@ def parts(x, root):
     return role, stamp, content
 
 
+def import_id(workspace, original):
+    return str(
+        uuid.uuid5(uuid.NAMESPACE_URL, "cloud-code/" + workspace + "/" + original)
+    )
+
+
 def prepare(root, source, workspace):
     from bridge import unsafe
 
@@ -85,9 +103,7 @@ def prepare(root, source, workspace):
         for f in sorted(source.glob("*.jsonl"), key=lambda f: f.stat().st_mtime):
             if f.is_symlink() or not re.fullmatch("[0-9a-f-]{36}", f.stem):
                 continue
-            sid = str(
-                uuid.uuid5(uuid.NAMESPACE_URL, "cloud-code/" + workspace + "/" + f.stem)
-            )
+            sid = import_id(workspace, f.stem)
             turns = []
             with f.open("rb") as stream:
                 for line in stream:
@@ -167,6 +183,42 @@ def install(dest, workspace, payload):
                 continue
             count += 1
     return count
+
+
+def import_parent(root, state, ssh):
+    from policy import local_only
+
+    parent = root.parent
+    if (
+        parent.parent != Path.home() / "Code"
+        or not local_only(parent)
+        or local_only(root)
+        or not (parent / ".dev.yml").is_file()
+        or not (root / ".git").exists()
+        or not (state / "git.json").is_file()
+        or (state / "active").read_text() != str(root)
+    ):
+        raise RuntimeError(
+            "Run from a prepared Git project listed under its parent's projects."
+        )
+    projects = Path.home() / ".claude/projects"
+    print("Scanning parent history for safe text…", flush=True)
+    payload = prepare(parent, projects / key(parent), key(root))
+    if not payload:
+        raise RuntimeError("No eligible parent conversations.")
+    migrate(root, state, ssh)
+    count = install(projects / key(root), root, payload)
+    remote = [[import_id(state.name, sid), turns] for sid, turns in payload]
+    result = sp.run(
+        [*ssh, "cloud-history", state.name],
+        input=json.dumps(remote).encode(),
+        stdout=sp.PIPE,
+        check=True,
+        timeout=120,
+    )
+    print(
+        f"{len(payload)} eligible sessions. Added {count} on Mac and {int(result.stdout)} on Vultr."
+    )
 
 
 def migrate(root, state, ssh):

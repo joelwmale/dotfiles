@@ -56,5 +56,29 @@ class History(unittest.TestCase):
             self.assertEqual(f.read_text(), "new remote edits")
 
 
+class ParentHistory(unittest.TestCase):
+    def test_oversized_paste(self):
+        from history_copy import parts
+
+        row = dict(
+            type="user",
+            cwd="/tmp/demo",
+            promptSource="typed",
+            timestamp="2026-12-01T01:02:03Z",
+            message=dict(
+                role="user",
+                content='Explain <pasted_content id="0000">'
+                + "text " * 5500
+                + '</pasted_content id="0000">',
+            ),
+        )
+        self.assertEqual(
+            parts(row, Path("/tmp/demo"))[2],
+            "Explain [Large pasted context omitted during import]",
+        )
+        row["message"]["content"] += " DB_PASSWORD=hidden"
+        self.assertIsNone(parts(row, Path("/tmp/demo")))
+
+
 if __name__ == "__main__":
     unittest.main()

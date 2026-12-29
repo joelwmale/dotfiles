@@ -268,3 +268,28 @@ The launcher uses the dashboard collector's --label mode for new Remote
 Control names. Install dashboard/collect.py on the host before session.
 Optional project-labels.json in ~/.local/share/cloud-code maps project slugs
 to display names. tmux identifiers and existing session titles stay unchanged.
+
+## Combined local projects
+
+Place a list in the parent's .dev.yml to keep the parent and all unlisted
+folders local. Only named direct Git checkouts can use Vultr. A child's own
+local_only flag can still opt out. For example, a parent can contain both
+demo-web and demo-app and allow just the web checkout.
+
+```yaml
+projects:
+  - demo-web
+```
+
+Run claude in the parent for native combined work, or enter demo-web and
+run claude for Vultr. Keep checkout paths stable. They determine the sync
+workspace and Claude history directory.
+
+To split existing conversations, run `claude-sync flush` from the listed
+checkout first. Run `claude-sync import-parent` only if the parent's mixed
+conversation text can be shared with the server. It scans text, excludes
+tool results and detected secrets, and writes separate copies in the child's
+Mac and Vultr history. It leaves originals in place and skips existing copies.
+This is a snapshot. It does not merge later turns into imported conversations.
+Use `claude --resume` to choose history on a new launch, or /resume inside a
+running session.
