@@ -11,6 +11,13 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+from policy import local_only
+
+# Run the original executable with its original cwd, arguments and umask.
+if sys.argv[1:2] in (["attach"], ["codex"]) and local_only(Path.cwd()):
+    native = "claude" if sys.argv[1] == "attach" else "codex"
+    os.execvp(native, [native, *sys.argv[2:]])
+
 from bridge import HERE, RULES, reconcile
 from preview_names import select as select_tree
 from preview_names import worktrees
@@ -132,13 +139,15 @@ def lock(state):
 
 
 def tick(root, state):
+    if local_only(root):
+        return
     if not root.is_dir() or locate(root) != (root, state.name):
         raise RuntimeError(
             "Project moved or another branch is checked out. Sync suspended."
         )
 
     def guard():
-        if locate(root) != (root, state.name):
+        if local_only(root) or locate(root) != (root, state.name):
             raise RuntimeError("Branch changed during sync")
 
     issues = reconcile(root, state / "source", state, guard)
@@ -283,6 +292,8 @@ def launch():
             raise RuntimeError("Invalid domain")
         sp.run(["open", "https://dashboard." + domain + "/"], check=True)
         return
+    if local_only(Path.cwd()):
+        sys.exit("Local-only project (.dev.yml). Remote sync and preview disabled.")
     root, name = locate(Path.cwd().resolve())
     state = BASE / name
     state.mkdir(exist_ok=True)
@@ -296,7 +307,7 @@ def launch():
         mode = "attach"
 
     def same_branch():
-        return locate(root) == (root, name)
+        return not local_only(root) and locate(root) == (root, name)
 
     if (
         mode == "attach"
@@ -347,6 +358,8 @@ def launch():
                     target = select_tree(trees, args[0])
                 except ValueError as err:
                     raise RuntimeError(str(err)) from err
+                if local_only(Path(target[0])):
+                    sys.exit("Local-only project (.dev.yml). Preview disabled.")
                 root, name = locate(Path(target[0]))
                 state = BASE / name
                 state.mkdir(exist_ok=True)

@@ -176,22 +176,38 @@ The experimental integration uses the server's Unix socket. Only work started
 there can continue independently of the Mac. Claude and Codex share a checkout
 for a given branch. Use separate worktrees for simultaneous edits.
 
-## Read-only dashboard
+## Private dashboard
 
 `claude-dashboard` opens the private dashboard over the preview network. The
 collector publishes only metadata. Agent states are best-effort, GitHub data
 covers up to 75 open same-repository PRs per repo, and file lists omit sensitive
 names and stop at 100 entries. Counts exclude untracked file contents.
 
-Install dashboard/collect.py under ~/.local/share/cloud-code/board. Create a
-public subdirectory there for app.js, style.css and index.html (installed as
-index.php for the preview host). Grant the web user traversal and read access
-only to the published assets. Link the unused dashboard preview name to that
-public directory. Keep pulls.json and the script outside the web root. Install
-both cloud-board units in ~/.config/systemd/user, reload the user manager and
-enable cloud-board.timer. Verify the preview host restricts access to trusted
-devices before publishing. Disable the timer and unlink the dashboard name to
-retire the board.
+Install dashboard/collect.py and launch.py under ~/.local/share/cloud-code/board.
+Put index.html, app.js and style.css in its public directory with read access
+for the web user. Install the cloud-board service and timer and cloud-launch
+service in ~/.config/systemd/user, reload systemd and enable the timer and
+launcher. Configure dashboard/board.nginx with the preview certificate,
+domain, document root, launch.sock path and specific Tailscale IPs. Validate
+with nginx -t before reloading. Keep the launcher socket outside the web root.
+Stop the launcher service to disable new launches.
+
+Start Claude opens a detached session in a listed Vultr Git checkout. It uses
+the server copy, without waiting for the Mac. Review trust asks for a separate
+decision for first use. Check the project and branch before confirming.
+No commands or prompts are accepted by the endpoint. If setup stalls, attach
+in Ghostty to review Claude's prompts. Running sessions retain Open Claude.
+
+## Local-only checkouts
+
+Put a single line `local_only: true` in .dev.yml at the checkout root. Add
+`/.dev.yml` to the repository's local Git info/exclude for personal preferences.
+The native Claude and Codex launchers keep the current directory and arguments.
+Local-only checkout paths are skipped during file reconciliation and Git recovery.
+Use one file per checkout. This intentionally small YAML subset accepts true
+and false. Unknown or invalid settings keep execution local. Delete the file
+or specify `local_only: false` to restore remote routing. Changing the file
+does not erase earlier mirrors or stop already-running Vultr processes.
 
 ## Sleep, sessions and Mac actions
 

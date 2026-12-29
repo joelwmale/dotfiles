@@ -20,7 +20,11 @@ LIMIT = 16 * 1024 * 1024
 
 def allowed(name):
     n = name.lower()
-    return n not in EXACT and not any(fnmatch.fnmatchcase(n, g) for g in GLOBS)
+    return (
+        n != ".dev.yml"
+        and n not in EXACT
+        and not any(fnmatch.fnmatchcase(n, g) for g in GLOBS)
+    )
 
 
 def files(root):

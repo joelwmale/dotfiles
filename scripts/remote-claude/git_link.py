@@ -128,11 +128,14 @@ def advance(root, ref, sha):
 
 
 def recover(base, ssh, remote, locate, lock, connect):
+    from policy import local_only
+
     roots = {}
     for cfg in base.glob("cc-*/git.json"):
         d = json.loads(cfg.read_text())
         if d["host"] == ssh[-1] and (cfg.parent / "active").exists():
-            roots[cfg.parent.name] = d
+            if not local_only(Path((cfg.parent / "active").read_text())):
+                roots[cfg.parent.name] = d
     if not roots:
         return
     data = json.loads(
@@ -230,6 +233,8 @@ def recover(base, ssh, remote, locate, lock, connect):
                                 path=str(path), branch=b, parent=key, host=ssh[-1]
                             ):
                                 raise RuntimeError("Worktree mapping changed")
+                        if local_only(path):
+                            continue
                         if locate(path) != (path, name) or branch(path) != b:
                             raise RuntimeError("Checkout moved or switched")
                         if name != key and not (state / "active").exists():

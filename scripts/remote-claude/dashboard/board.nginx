@@ -1,0 +1,27 @@
+server {
+    listen TAIL_IP:443 ssl;
+    server_name dashboard.PREVIEW_DOMAIN;
+    ssl_certificate CERT_PATH/fullchain.pem;
+    ssl_certificate_key CERT_PATH/privkey.pem;
+    if ($host != $ssl_server_name) { return 400; }
+    root BOARD_PUBLIC;
+    allow MAC_IP;
+    allow PHONE_IP;
+    allow TAIL_IP;
+    deny all;
+    add_header X-Frame-Options DENY always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    add_header Cache-Control no-store always;
+    location = / { try_files /index.html =404; }
+    location ~ ^/(app\.js|style\.css|state\.json)$ { try_files $uri =404; }
+    location = /launch {
+        allow MAC_IP;
+        allow PHONE_IP;
+        deny all;
+        limit_except POST { deny all; }
+        client_max_body_size 2k;
+        proxy_pass http://unix:BOARD_SOCKET;
+    }
+    location / { return 404; }
+}

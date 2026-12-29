@@ -17,6 +17,7 @@ case "${1:-attach}" in
     fi
     [[ -d $dir && ! -L $dir ]]
     exit ;;
+  mobile) [[ $# == 1 ]] || exit 64; agent=claude; verb=start ;;
   attach) agent=claude; verb=start ;;
   start|resume) verb=$1; agent=$2; shift ;;
   *) exit 64 ;;
@@ -54,4 +55,5 @@ fi
 # Receive wheel events in tmux before the terminal converts them to history keys.
 "${mux[@]}" set-option -t "$target" mouse on
 "${mux[@]}" set-option -t "$target" status off
+[[ $1 != mobile ]] || exit 0
 exec "${mux[@]}" attach-session -t "=$target"

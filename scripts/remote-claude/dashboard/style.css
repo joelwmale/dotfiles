@@ -140,7 +140,8 @@ aside {
   margin-top: 12px;
   padding-top: 14px;
 }
-aside a {
+aside a,
+aside button {
   flex: 1 0 auto;
   text-align: center;
   min-height: 44px;
@@ -153,11 +154,18 @@ a.commit {
   padding: 4px;
   background: transparent;
 }
-aside a.primary {
+aside .primary {
   background: #234ac9;
   color: white;
 }
 footer {
   text-align: center;
   padding: 12px;
+}
+
+aside button:disabled {
+  opacity: 0.65;
+}
+.notice {
+  flex-basis: 100%;
 }

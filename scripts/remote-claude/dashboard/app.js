@@ -36,6 +36,118 @@ function link(parent, label, url) {
   a.rel = "noopener noreferrer";
   return a;
 }
+const launches = new Map();
+function launchControl(c, actions) {
+  if (!c.branch || !c.commit) return;
+  const agent = c.agents.find((a) => a.name === "Claude");
+  const local = launches.get(c.key);
+  if (agent?.bridge) {
+    launches.delete(c.key);
+    return;
+  }
+  if (local?.bridge) {
+    link(
+      actions,
+      "Open Claude",
+      "https://claude.ai/code/" + local.bridge,
+    ).className = "primary";
+    return;
+  }
+  const btn = add(
+    actions,
+    "button",
+    local?.label || (agent ? "Check Claude" : "Start Claude"),
+    "primary",
+  );
+  btn.disabled = !!local?.busy;
+  btn.onclick = () => {
+    if (local?.challenge) {
+      if (
+        !confirm(
+          "Trust " +
+            c.project +
+            " · " +
+            c.branch +
+            " on Vultr?\n\n" +
+            c.key +
+            "\n\nClaude can read, edit and execute files. Project files can run code and change settings without asking. Only continue if you trust this folder.",
+        )
+      )
+        return;
+      launch(c, "trust", local.challenge);
+    } else launch(c, agent ? "status" : "start");
+  };
+  if (local?.note) add(actions, "small", local.note, "notice");
+}
+
+async function launch(c, action, challenge) {
+  function update(value) {
+    launches.set(c.key, value);
+    render();
+  }
+  update({ busy: true, label: "Connecting…" });
+  try {
+    for (let i = 0; i < 25; i++) {
+      const response = await fetch("/launch", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workspace": "launch",
+        },
+        body: JSON.stringify({
+          key: c.key,
+          branch: c.branch,
+          commit: c.commit,
+          action,
+          challenge,
+        }),
+        signal: AbortSignal.timeout(16000),
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (
+        data.state === "ready" &&
+        /^session_[A-Za-z0-9]{12,100}$/.test(data.bridge)
+      ) {
+        update({ bridge: data.bridge });
+        setTimeout(() => {
+          launches.delete(c.key);
+          refresh();
+        }, 45000);
+        return;
+      }
+      if (data.state === "trust") {
+        update({
+          label: "Review trust",
+          challenge: data.challenge,
+          note: "First launch requires your approval.",
+        });
+        return;
+      }
+      if (data.state === "ended") {
+        update({
+          label: "Refresh needed",
+          note: "Session ended. Refresh the dashboard before retrying.",
+        });
+        await refresh();
+        return;
+      }
+      action = "status";
+      challenge = undefined;
+      await new Promise((resolve) => setTimeout(resolve, 1600));
+    }
+    update({
+      label: "Check again",
+      note: "Waiting for Remote Control. Check Ghostty for any setup prompts.",
+    });
+  } catch {
+    update({
+      label: "Retry",
+      note: "Check Tailscale and refresh the workspace before retrying.",
+    });
+  }
+}
+
 function render() {
   const nav = find("nav"),
     section = find("section");
@@ -139,6 +251,7 @@ function render() {
           "https://claude.ai/code/" + a.bridge,
         ).className = "primary";
     }
+    launchControl(c, actions);
     const p = c.preview;
     if (
       p.url &&
