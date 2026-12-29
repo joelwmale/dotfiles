@@ -34,6 +34,7 @@ function link(parent, label, url) {
   a.href = url;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
+  return a;
 }
 function render() {
   const nav = find("nav"),
@@ -126,14 +127,18 @@ function render() {
     } else
       add(card, "div", diff ? "Working tree clean" : "Git status unavailable");
     const actions = add(card, "aside");
-    if (c.repo && c.commit)
-      link(
-        actions,
-        c.pr ? "PR #" + c.pr.number + " ↗" : c.commit,
-        "https://github.com/" +
-          c.repo +
-          (c.pr ? "/pull/" + c.pr.number + "/files" : "/commit/" + c.commit),
-      );
+    for (const a of c.agents) {
+      if (
+        a.name === "Claude" &&
+        typeof a.bridge === "string" &&
+        /^session_[a-zA-Z0-9]{12,100}$/.test(a.bridge)
+      )
+        link(
+          actions,
+          "Open Claude",
+          "https://claude.ai/code/" + a.bridge,
+        ).className = "primary";
+    }
     const p = c.preview;
     if (
       p.url &&
@@ -144,6 +149,18 @@ function render() {
       link(actions, p.state === "Ready" ? "Preview ↗" : p.state + " ↗", p.url);
     else
       add(actions, "small", p.state, p.state === "Build failed" ? "warn" : "");
+    if (/^[\w.-]+\/[\w.-]+$/.test(c.repo)) {
+      const repo = "https://github.com/" + c.repo;
+      link(actions, "GitHub", repo);
+      if (Number.isInteger(c.pr?.number))
+        link(
+          actions,
+          "PR #" + c.pr.number,
+          repo + "/pull/" + c.pr.number + "/files",
+        );
+      if (/^[a-f0-9]{7,40}$/.test(c.commit))
+        link(head, c.commit, repo + "/commit/" + c.commit).className = "commit";
+    }
   }
 }
 async function refresh() {

@@ -7,6 +7,7 @@ import os
 import re
 import subprocess as sp
 import time
+import sys
 import shutil
 from pathlib import Path
 
@@ -95,6 +96,48 @@ def pulls(repo, memo):
     return memo[repo]
 
 
+def project_label(project):
+    labels = read(base / "project-labels.json")
+    label = (
+        labels.get(project)
+        or project.replace("-", " ").replace("_", " ").strip().capitalize()
+    )
+    return " ".join(label.split())[:64] or "Workspace"
+
+
+def launch_label(key):
+    if not identity.fullmatch(key):
+        raise ValueError("Invalid workspace")
+    root = work / key
+    name = run("git", "config", "cloud.project", cwd=root) or key[3:-13]
+    branch = run("git", "branch", "--show-current", cwd=root) or run(
+        "git", "rev-parse", "--short", "HEAD", cwd=root
+    )
+    return project_label(name) + (" · " + branch[:80] if branch else "")
+
+
+def bridge_id(key, pid):
+    if not pid.isdecimal() or not identity.fullmatch(key):
+        return None
+    try:
+        metadata = read(Path.home() / ".claude/sessions" / (pid + ".json"))
+        start = (Path("/proc") / pid / "stat").read_text().rsplit(")", 1)[1].split()[19]
+        if (
+            str(metadata.get("pid")) != pid
+            or str(metadata.get("procStart")) != start
+            or metadata.get("cwd") != str(work / key)
+        ):
+            return None
+        bridge = metadata.get("bridgeSessionId")
+        if isinstance(bridge, str) and re.fullmatch(
+            r"session_[a-zA-Z0-9]{12,100}", bridge
+        ):
+            return bridge
+    except (OSError, IndexError, AttributeError):
+        pass
+    return None
+
+
 def sessions():
     output = run(
         "tmux",
@@ -103,11 +146,11 @@ def sessions():
         "list-panes",
         "-a",
         "-F",
-        "#{session_name} #{pane_id} #{session_attached} #{pane_dead}",
+        "#{session_name} #{pane_id} #{session_attached} #{pane_dead} #{pane_pid}",
     )
     result = {}
     for row in (output or "").splitlines():
-        key, pane, clients, dead = row.rsplit(" ", 3)
+        key, pane, clients, dead, pid = row.rsplit(" ", 4)
         name = key.removeprefix("codex-")
         if not identity.fullmatch(name) or dead == "1":
             continue
@@ -140,6 +183,7 @@ def sessions():
                 name="Codex" if key != name else "Claude",
                 state=state,
                 attached=int(clients) > 0,
+                bridge=bridge_id(name, pid) if key == name else None,
             )
         )
     return result
@@ -248,7 +292,7 @@ def collect():
             dict(
                 key=key,
                 pending=int(pending) if pending and pending.isdigit() else None,
-                project=project,
+                project=project_label(project),
                 branch=branch,
                 repo=repo,
                 pr=info.get("rows", {}).get(branch),
@@ -273,4 +317,7 @@ def collect():
 
 
 if __name__ == "__main__":
-    collect()
+    if sys.argv[1:2] == ["--label"]:
+        print(launch_label(sys.argv[2]))
+    else:
+        collect()

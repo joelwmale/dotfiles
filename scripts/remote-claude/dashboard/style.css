@@ -140,7 +140,20 @@ aside {
   margin-top: 12px;
   padding-top: 14px;
 }
-aside a:last-child {
+aside a {
+  flex: 1 0 auto;
+  text-align: center;
+  min-height: 44px;
+  padding: 13px 8px;
+}
+a.commit {
+  font:
+    12px ui-monospace,
+    monospace;
+  padding: 4px;
+  background: transparent;
+}
+aside a.primary {
   background: #234ac9;
   color: white;
 }

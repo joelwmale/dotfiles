@@ -239,3 +239,16 @@ open it in the default Mac browser. Shift lets Ghostty handle the mouse
 while tmux has capture enabled. For OSC 8 links with custom labels,
 the dedicated tmux configuration advertises Ghostty hyperlink support.
 Detach and reattach an existing client once to negotiate this capability.
+
+## Mobile sessions
+
+Open Claude links use the live pane's Claude Code session metadata. The PID,
+process start time and workspace directory must all match. If Claude changes
+its metadata format, the link stays hidden. Snapshot updates can take around
+30 seconds. Keep this dashboard private. Conversation links require the
+matching Claude account. No transcript is included.
+
+The launcher uses the dashboard collector's --label mode for new Remote
+Control names. Install dashboard/collect.py on the host before session.
+Optional project-labels.json in ~/.local/share/cloud-code maps project slugs
+to display names. tmux identifiers and existing session titles stay unchanged.
