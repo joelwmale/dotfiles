@@ -30,6 +30,8 @@ sys.exit(attach([sys.executable, '-c', "import os,tty; tty.setraw(0); os.write(1
             self.assertIn(b"\033[?1006h", data)
             for mode in (1000, 1002, 1003, 1006, 1049):
                 self.assertIn(f"\033[?{mode}l".encode(), data)
+            # Without the save, leaving a screen never entered moves the cursor.
+            self.assertIn(b"\0337\033[?1049l", data)
             self.assertTrue(data.endswith(b"\033[?25h"))
         finally:
             os.close(slave)

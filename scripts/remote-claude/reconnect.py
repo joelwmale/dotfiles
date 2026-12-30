@@ -11,6 +11,15 @@ from terminal_io import attach
 MISSING = 42
 
 
+def git_problem(text, name):
+    """This project's line from the shared Git sync error file."""
+    for line in text.splitlines():
+        key, _, problem = line.partition(" ")
+        if key == name:
+            return problem
+    return ""
+
+
 def connect(ssh, name, agent, *, start=False, args=(), guard=lambda: True):
     for delay in itertools.chain((0, 1, 2, 4), itertools.repeat(8)):
         if delay:
@@ -29,7 +38,7 @@ def connect(ssh, name, agent, *, start=False, args=(), guard=lambda: True):
         request = ["cloud-session", name, verb, agent]
         if verb == "start":
             request.extend(args)
-        code = attach([*ssh, "-tt", shlex.join(request)], ssh)
+        code = attach([*ssh, "-o", "LogLevel=ERROR", "-tt", shlex.join(request)], ssh)
         if code != 255:
             if delay and code == MISSING:
                 raise RuntimeError("Session ended. Launch again when ready.")

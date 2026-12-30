@@ -27,6 +27,11 @@ class Reconnect(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "ended"):
             reconnect.connect(["ssh", "host"], "cc-test", "codex")
 
+    def test_git_problem_is_for_this_project_only(self, sleep):
+        text = "cc-other-1 History diverged\ncc-test-12 Missing\ncc-test-1 Moved"
+        self.assertEqual(reconnect.git_problem(text, "cc-test-1"), "Moved")
+        self.assertEqual(reconnect.git_problem(text, "cc-test"), "")
+
     @patch("reconnect.attach", return_value=255)
     def test_changed_branch(self, attach, sleep):
         with self.assertRaisesRegex(RuntimeError, "Checkout"):

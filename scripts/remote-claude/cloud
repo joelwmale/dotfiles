@@ -325,7 +325,7 @@ def launch():
         with lock(state):
             import_parent(root, state, [*SSH, HOST])
         return
-    from reconnect import connect as terminal, flush, MISSING
+    from reconnect import connect as terminal, flush, git_problem, MISSING
 
     agent = "codex" if mode == "codex" else "claude"
     if mode == "codex":
@@ -343,8 +343,14 @@ def launch():
         # The launch agents already handle sync, previews and Git in the background.
         try:
             check_session(sessions()[name], state)
-            if (state / "error").exists() or (BASE / "git-error").exists():
+            if (state / "error").exists():
                 print("Sync needs review. See claude-sync status.", file=sys.stderr)
+            git_error = BASE / "git-error"
+            problem = git_problem(
+                git_error.read_text() if git_error.exists() else "", name
+            )
+            if problem:
+                print("Branches are not syncing:", problem, file=sys.stderr)
         except (KeyError, RuntimeError, OSError, sp.SubprocessError):
             print(
                 "Sync unconfirmed. Reattaching to the existing server copy only. Check claude-sync status.",
