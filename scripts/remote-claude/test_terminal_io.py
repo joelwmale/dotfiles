@@ -36,3 +36,7 @@ sys.exit(attach([sys.executable, '-c', "import os,tty; tty.setraw(0); os.write(1
         finally:
             os.close(slave)
             os.close(master)
+
+
+if __name__ == "__main__":
+    unittest.main()

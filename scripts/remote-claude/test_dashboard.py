@@ -36,3 +36,7 @@ class Dashboard(unittest.TestCase):
                 collect.launch_label("cc-example-123456789abc"),
                 "Example App · feature/one",
             )
+
+
+if __name__ == "__main__":
+    unittest.main()

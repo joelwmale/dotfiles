@@ -41,3 +41,7 @@ class Launch(TestCase):
     def test_invalid(self):
         with self.assertRaises(ValueError):
             launch.validate({"key": "../test"})
+
+
+if __name__ == "__main__":
+    unittest.main()

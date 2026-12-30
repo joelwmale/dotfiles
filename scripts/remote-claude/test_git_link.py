@@ -60,3 +60,7 @@ class Handoff(unittest.TestCase):
             self.apply()
         self.assertEqual(self.git("show", ":tracked"), "mac")
         self.assertEqual(self.git("rev-parse", "HEAD"), self.old)
+
+
+if __name__ == "__main__":
+    unittest.main()

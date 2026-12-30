@@ -107,3 +107,7 @@ with patch("ghostty_io.action",return_value=True) as action:
         finally:
             os.close(master)
             os.close(slave)
+
+
+if __name__ == "__main__":
+    unittest.main()

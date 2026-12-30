@@ -76,3 +76,7 @@ class Companion(unittest.TestCase):
         new["cards"][0].update(event=[12, "ready"], pr=dict(checks="Failed"))
         self.assertEqual(len(list(c.events(old, new))), 2)
         self.assertEqual(list(c.events(new, new)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

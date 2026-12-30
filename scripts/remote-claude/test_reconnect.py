@@ -56,3 +56,7 @@ class Reconnect(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "conflict"):
             reconnect.flush("test", stop)
         run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

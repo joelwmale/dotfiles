@@ -69,3 +69,7 @@ class Coverage(unittest.TestCase):
             (mirror / source[0]).write_text("remote")
             self.assertFalse(reconcile(local, mirror, state))
             self.assertEqual((local / source[0]).read_text(), "remote")
+
+
+if __name__ == "__main__":
+    unittest.main()
