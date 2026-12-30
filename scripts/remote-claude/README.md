@@ -198,6 +198,8 @@ history or tool connections, and it does not live-sync future conversations.
 Synced projects show a second line in Claude on both computers: where it runs,
 whether both sides match and why not, and links to the preview and pull request.
 sync_status.py draws it, and is installed on the server as cloud-status.
+It follows the agent: once it edits files in, or changes into, another synced
+folder, the line names that branch and shows its sync state, preview and PR.
 
 ## Moving between the Mac and the server
 

@@ -34,7 +34,7 @@ class Status(unittest.TestCase):
         return re.sub(r"\033\[\d+m|\033]8;;[^\033]*\033\\", "", " | ".join(parts))
 
     def mac(self, cwd="/Code/app/sub"):
-        return self.plain(sync_status.on_mac(self.base, cwd, time.time()))
+        return self.plain(sync_status.on_mac(self.base, dict(cwd=cwd), time.time()))
 
     def test_mac(self):
         self.assertEqual(
@@ -61,12 +61,58 @@ class Status(unittest.TestCase):
                 json.dumps(dict(time=when, problems=problems))
             )
             cwd = f"{self.base}/work/{NAME}"
-            return self.plain(sync_status.on_server(self.base, cwd, time.time()))
+            return self.plain(sync_status.on_server(self.base, dict(cwd=cwd), time.time()))
 
         now = time.time()
         self.assertTrue(show(now, {}).startswith("Server | in sync with Mac | Preview"))
         self.assertIn("Mac offline 2h, will catch up", show(now - 7300, {}))
         self.assertIn("not in sync: moved", show(now, {NAME: "moved"}))
+
+    def test_held_back_file_is_named(self):
+        blocked = self.base / NAME / "blocked.json"
+        blocked.write_text(json.dumps({"tests/KeyTest.php": []}))
+        self.assertIn("| KeyTest.php held back by password scan |", self.mac())
+        blocked.write_text(json.dumps({"tests/KeyTest.php": [], "z.php": []}))
+        self.assertIn("KeyTest.php and 1 more held back", self.mac())
+
+    def test_follows_the_agent_to_its_new_folder(self):
+        other = self.base / "cc-app-new-2"
+        other.mkdir()
+        (other / "active").write_text("/Code/app-new")
+        card = dict(key=other.name, project="App", branch="new-task",
+                    preview=dict(url="https://new.example.dev", state="Ready"))
+        (self.base / "board.json").write_text(
+            json.dumps(dict(time=time.time(), cards=[CARD, card]))
+        )
+        log = self.base / "chat.jsonl"
+
+        def use(tool, **asked):
+            row = dict(message=dict(content=[dict(type="tool_use", name=tool, input=asked)]))
+            with log.open("a") as f:
+                f.write(json.dumps(row) + "\n")
+
+        def show():
+            asked = dict(cwd="/Code/app", transcript_path=str(log), session_id="a" * 36)
+            return " | ".join(sync_status.on_mac(self.base, asked, time.time()))
+
+        use("Read", file_path="/Code/app-new/a.php")
+        self.assertIn("https://app.example.dev", show())
+        use("Bash", command="cd /Code/app-new && ls")
+        self.assertIn("https://new.example.dev", show())
+        self.assertIn("working in App new-task", show())
+        self.assertNotIn("https://app.example.dev", show())
+        use("Edit", file_path="/Code/app/a.php")
+        self.assertIn("https://app.example.dev", show())
+        use("Bash", command='D=/Code/app-new; S=/tmp; cd "$D" && ls')
+        self.assertIn("https://new.example.dev", show())
+        use("Edit", file_path="/elsewhere/b.php")
+        self.assertIn("https://new.example.dev", show())
+        with log.open("a") as f:
+            f.write('{"message": {"content": [{"type": "tool_use"')
+        self.assertIn("https://new.example.dev", show())
+        log.write_text("")
+        use("Edit", file_path="/Code/app/a.php")
+        self.assertNotIn("working in", show())
 
 
 if __name__ == "__main__":
