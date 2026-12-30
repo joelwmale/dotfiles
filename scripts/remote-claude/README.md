@@ -321,6 +321,9 @@ matching Claude account. No transcript is included.
 
 The launcher uses the dashboard collector's --label mode for new Remote
 Control names. Install dashboard/collect.py on the host before session.
+To name a project differently from its Mac folder, run
+`git config cloud.project NAME` in it before its first launch.
+
 Optional project-labels.json in ~/.local/share/cloud-code maps project slugs
 to display names. tmux identifiers and existing session titles stay unchanged.
 

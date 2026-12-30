@@ -89,11 +89,7 @@ class Commands(unittest.TestCase):
         (self.root / "a").write_text("base")
         self.commit("base")
         self.git(self.root, "remote", "add", "origin", "git@github.com:example/app.git")
-        name = sp.check_output(
-            [sys.executable, "-B", "-c", LOCATE, str(self.cloud)],
-            cwd=self.root, env=self.env(), text=True,
-        ).strip()
-        self.name = name
+        self.name = name = self.locate()
         base = self.server / ".local/share/cloud-code"
         self.work = base / "work" / name
         self.work.parent.mkdir(parents=True)
@@ -111,6 +107,12 @@ class Commands(unittest.TestCase):
             origin=url, local="git@github.com:example/app.git", branch="master", host=HOST
         )))
         self.clock = 0
+
+    def locate(self):
+        return sp.check_output(
+            [sys.executable, "-B", "-c", LOCATE, str(self.cloud)],
+            cwd=self.root, env=self.env(), text=True,
+        ).strip()
 
     def tool(self, path, text):
         path.write_text(text)
@@ -196,6 +198,10 @@ class Commands(unittest.TestCase):
             self.git(self.work, "rev-parse", "HEAD"), self.git(self.root, "rev-parse", "HEAD")
         )
         self.assertEqual(self.git(self.work, "status", "--porcelain"), "")
+
+    def test_renamed_project(self):
+        self.git(self.root, "config", "cloud.project", "new-name")
+        self.assertEqual(self.locate(), self.name.replace("cc-app-", "cc-new-name-"))
 
     def test_busy_server_is_left_alone(self):
         sid = str(uuid.uuid4())

@@ -86,7 +86,8 @@ def locate(path):
                 and branch == "refs/heads/" + entry["branch"]
             ):
                 return root, key
-    slug = re.sub("[^a-z0-9]+", "-", root.name.lower()).strip("-")[:32] or "project"
+    label = git(root, "config", "--local", "cloud.project") or root.name
+    slug = re.sub("[^a-z0-9]+", "-", label.lower()).strip("-")[:32] or "project"
     key = hashlib.sha256(f"{HOST}\0{root}\0{branch}".encode()).hexdigest()[:12]
     name = f"cc-{slug}-{key}"
     alias = BASE / "relocations" / name
