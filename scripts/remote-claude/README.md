@@ -195,11 +195,11 @@ history or tool connections, and it does not live-sync future conversations.
 
 ## Status line
 
-Synced projects show a second line in Claude on both computers: links to the
-preview and pull request, then whether both sides match and why not.
-sync_status.py draws it, and is installed on the server as cloud-status.
-It follows the agent: once it edits files in, or changes into, another synced
-folder, the links are for that folder and carry its ticket or branch name.
+The top line starts with the project and branch the agent is working in, which
+changes when it edits files in, or changes into, another project. Synced projects
+get a second line: links to the preview and pull request, then whether both sides
+match and why not. sync_status.py finds these for config/claude/statusline.sh, and
+is installed on the server as cloud-status. Server tabs are named after the project.
 
 ## Moving between the Mac and the server
 

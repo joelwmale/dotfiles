@@ -5,10 +5,21 @@ import shlex
 import subprocess as sp
 import sys
 import time
+from pathlib import Path
 
+from sync_status import find_card, load, project
 from terminal_io import attach
 
 MISSING = 42
+BASE = Path.home() / "Library/Application Support/remote-claude"
+
+
+def tab_title(name):
+    """Name the terminal tab after the project. The shell takes it back on exit."""
+    card = find_card(load(BASE / "board.json"), name)
+    words = f"{project(card, name)} {card.get('branch', '')}".strip()
+    clean = "".join(c for c in words if c.isprintable())
+    return f"\033]0;{clean[:80]} (server)\007"
 
 
 def git_problem(text, name):
@@ -38,6 +49,8 @@ def connect(ssh, name, agent, *, start=False, args=(), guard=lambda: True):
         request = ["cloud-session", name, verb, agent]
         if verb == "start":
             request.extend(args)
+        if sys.stdout.isatty():
+            print(tab_title(name), end="", flush=True)
         code = attach([*ssh, "-o", "LogLevel=ERROR", "-tt", shlex.join(request)], ssh)
         if code != 255:
             if delay and code == MISSING:

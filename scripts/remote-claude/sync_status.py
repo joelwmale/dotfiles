@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Second status line for Claude: where it runs, whether both sides match, and links.
+"""Project, links and sync state for Claude's status line.
 
 Runs on the Mac and, installed as cloud-status, on the server. Reads local files only,
 so it stays fast and keeps working offline.
@@ -16,6 +16,7 @@ DIM, RED, YELLOW, GREEN, CYAN, RESET = (
     f"\033[{n}m" for n in ("2", "31", "33", "32", "36", "0")
 )
 STALE = 180
+CODE = Path.home() / "Code"
 FIRST_READ = 16_000_000
 PLAIN = (
     ("Waiting for matching", ""),
@@ -101,12 +102,12 @@ def moved_to(row):
 
 
 def follow(base, asked, find):
-    """The synced folder the agent last worked in, else the one Claude was opened in."""
+    """The project the agent last worked in, else the one Claude was opened in."""
     workspace = asked.get("workspace") or {}
     opened = find(workspace.get("project_dir") or asked.get("cwd") or "")
     session = str(asked.get("session_id", ""))
     if not re.fullmatch(r"[0-9a-f-]{36}", session):
-        return opened, opened
+        return opened
     memo = base / "following" / session
     seen = load(memo)
     try:
@@ -120,7 +121,7 @@ def follow(base, asked, find):
             log.seek(start)
             fresh = log.read(size - start)
     except OSError:
-        return opened, opened
+        return opened
     fresh = fresh[: fresh.rfind(b"\n") + 1]
     path = seen.get("path", "")
     for line in fresh.splitlines():
@@ -140,16 +141,16 @@ def follow(base, asked, find):
         temporary = memo.with_name(f"{session}.{os.getpid()}")
         temporary.write_text(json.dumps(dict(read=start + len(fresh), path=path)))
         temporary.replace(memo)
-    return find(path) or opened, opened
+    return find(path) or opened
 
 
-def task(card, name, opened):
-    """Short name of the agent's folder, only when it is not the one Claude was opened in."""
-    if name == opened:
-        return ""
-    branch = card.get("branch") or name
-    ticket = re.search(r"(?<![a-z0-9])[a-z]{2,6}-\d+", branch, re.I)
-    return " " + (ticket[0].upper() if ticket else branch.split("/")[-1][:20])
+def project(card, name):
+    """The name people use for a workspace, which its folder name often hides."""
+    return card.get("project") or name[3:-13] or name
+
+
+def find_card(board, name):
+    return next((c for c in board.get("cards", []) if c["key"] == name), {})
 
 
 def age(seconds):
@@ -163,20 +164,18 @@ def link(label, url, colour=CYAN):
     return f"\033]8;;{url}\033\\{colour}{label}{RESET}\033]8;;\033\\"
 
 
-def links(card, where):
+def links(card):
     parts = []
     preview = card.get("preview") or {}
     url, state = preview.get("url", ""), preview.get("state")
     if re.fullmatch(r"https://[a-z0-9.-]+", url):
         ready = state == "Ready"
-        parts.append(link(f"Preview{where}" + ("" if ready else " not loading"), url,
+        parts.append(link("Preview" + ("" if ready else " not loading"), url,
                           CYAN if ready else RED))
     elif state == "Building":
-        parts.append(DIM + f"Preview{where} building" + RESET)
+        parts.append(DIM + "Preview building" + RESET)
     elif state == "Build failed":
-        parts.append(RED + f"Preview{where} failed" + RESET)
-    elif where:
-        parts.append(DIM + where.strip() + RESET)
+        parts.append(RED + "Preview failed" + RESET)
     pr, repo = card.get("pr") or {}, card.get("repo", "")
     if isinstance(pr.get("number"), int) and re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         checks = pr.get("checks", "")
@@ -194,7 +193,14 @@ def mac_folder(base):
 
     def find(path):
         inside = [r for r in roots if path == r or path.startswith(r + "/")]
-        return roots[max(inside, key=len)] if inside else ""
+        if inside:
+            return roots[max(inside, key=len)]
+        # Projects that do not sync still count as where the agent is working.
+        folder = Path(path)
+        for root in (folder, *folder.parents):
+            if CODE in root.parents and (root / ".git").exists():
+                return str(root)
+        return ""
 
     return find
 
@@ -208,11 +214,12 @@ def server_folder(base):
 
 
 def on_mac(base, asked, now):
-    name, opened = follow(base, asked, mac_folder(base))
-    if not name:
-        return []
+    """Project name, its folder, and what to say about it."""
+    name = follow(base, asked, mac_folder(base))
+    if not name.startswith("cc-"):
+        return Path(name).name, name, []
     board = load(base / "board.json")
-    card = next((c for c in board.get("cards", []) if c["key"] == name), {})
+    card = find_card(board, name)
     wrong = problem(base, name)
     if wrong:
         sync = f"{RED}Mac not in sync: {wrong}{RESET}"
@@ -220,19 +227,19 @@ def on_mac(base, asked, now):
         sync = f"{YELLOW}Mac can't reach server, check Tailscale{RESET}"
     else:
         sync = f"{GREEN}Mac synced{RESET}"
-    parts = [*links(card, task(card, name, opened)), sync]
+    parts = [*links(card), sync]
     held = len(load(base / name / "blocked.json"))
     if held:
         parts.append(f"{DIM}{held} held back{RESET}")
     if any(a["state"] in ("Working", "Approval") for a in card.get("agents", [])):
         parts.append(f"{RED}Claude also on server{RESET}")
-    return parts
+    return project(card, name), text(base / name / "active"), parts
 
 
 def on_server(base, asked, now):
-    name, opened = follow(base, asked, server_folder(base))
+    name = follow(base, asked, server_folder(base))
     if not name:
-        return []
+        return "", "", []
     mac = load(base / "mac.json")
     wrong = mac.get("problems", {}).get(name)
     quiet = now - mac.get("time", 0)
@@ -243,8 +250,8 @@ def on_server(base, asked, now):
     else:
         sync = f"{GREEN}Server synced{RESET}"
     board = load(base / "board/public/state.json")
-    card = next((c for c in board.get("cards", []) if c["key"] == name), {})
-    return [*links(card, task(card, name, opened)), sync]
+    card = find_card(board, name)
+    return project(card, name), str(base / "work" / name), [*links(card), sync]
 
 
 def main():
@@ -259,11 +266,14 @@ def main():
         return
     asked = json.load(sys.stdin)
     if (server / "work").is_dir():
-        parts = on_server(server, asked, time.time())
+        name, root, parts = on_server(server, asked, time.time())
     else:
         base = Path.home() / "Library/Application Support/remote-claude"
-        parts = on_mac(base, asked, time.time())
-    sys.stdout.write(f"{DIM} | {RESET}".join(parts))
+        name, root, parts = on_mac(base, asked, time.time())
+    # statusline.sh puts the first line at the top, with the branch it finds there.
+    if name:
+        print(f"{name}\t{root}")
+        print(f"{DIM} | {RESET}".join(parts))
 
 
 if __name__ == "__main__":

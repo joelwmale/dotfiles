@@ -1,3 +1,6 @@
+import json
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 import subprocess
@@ -56,6 +59,16 @@ class Reconnect(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "conflict"):
             reconnect.flush("test", stop)
         run.assert_not_called()
+
+    def test_tab_is_named_after_the_project(self, _):
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "reconnect.BASE", Path(folder)
+        ):
+            card = dict(key="cc-web-1", project="Kindy\033 Web", branch="master")
+            (Path(folder) / "board.json").write_text(json.dumps(dict(cards=[card])))
+            title = reconnect.tab_title("cc-web-1")
+            self.assertEqual(title, "\033]0;Kindy Web master (server)\007")
+            self.assertIn("rethread", reconnect.tab_title("cc-rethread-a72802f0b05e"))
 
 
 if __name__ == "__main__":

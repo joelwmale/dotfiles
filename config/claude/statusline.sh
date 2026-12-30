@@ -1,7 +1,8 @@
 #!/bin/bash
 # Claude Code status line. Receives session JSON on stdin.
-# Renders: model | dir branch | context% | 5h limit | 7d limit
-# Synced projects get a second line from scripts/remote-claude/sync_status.py.
+# Renders: project branch | model | context% | 5h limit | 7d limit
+# scripts/remote-claude/sync_status.py says which project the agent is working in,
+# and gives synced projects a second line.
 #
 # Limit segments read "5h 48% 1h32m·11:57am" - percentage of the window used,
 # time remaining, and the wall-clock time it resets. Percentages are colour
@@ -10,6 +11,7 @@
 input=$(cat)
 
 dim=$'\033[2m'
+bold=$'\033[1m'
 cyan=$'\033[36m'
 magenta=$'\033[35m'
 green=$'\033[32m'
@@ -82,12 +84,24 @@ limit_segment() {
 out=""
 add() { [ -n "$out" ] && out="${out}${sep}"; out="${out}$1"; }
 
-model=$(get '.model.display_name')
-[ -n "$model" ] && out="${cyan}${model}${reset}"
-
 cwd=$(get '.workspace.current_dir'); [ -z "$cwd" ] && cwd=$(get '.cwd')
+project=$(basename "$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$cwd")")
+second=""
+for status in "$HOME/.local/bin/cloud-status" "$HOME/Code/dotfiles/scripts/remote-claude/sync_status.py"; do
+    [ -x "$status" ] || continue
+    found=$(printf '%s' "$input" | "$status" 2>/dev/null)
+    case "$found" in
+        *$'\t'*)
+            first=${found%%$'\n'*}
+            [ "$first" != "$found" ] && second=${found#*$'\n'}
+            project=${first%%$'\t'*}
+            cwd=${first#*$'\t'}
+            ;;
+    esac
+    break
+done
 if [ -n "$cwd" ]; then
-    seg="${dim}$(basename "$cwd")${reset}"
+    seg="${bold}${project}${reset}"
     branch=$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null)
     if [ -n "$branch" ]; then
         dirty=""
@@ -96,6 +110,9 @@ if [ -n "$cwd" ]; then
     fi
     add "$seg"
 fi
+
+model=$(get '.model.display_name')
+[ -n "$model" ] && add "${cyan}${model}${reset}"
 
 ctx=$(round_pct "$(get '.context_window.used_percentage')")
 [ -n "$ctx" ] && add "$(pct_color "$ctx")${ctx}%${reset}${dim} ctx${reset}"
@@ -108,10 +125,5 @@ week=$(round_pct "$(get '.rate_limits.seven_day.used_percentage')")
 
 printf '%s' "$out"
 
-for status in "$HOME/.local/bin/cloud-status" "$HOME/Code/dotfiles/scripts/remote-claude/sync_status.py"; do
-    [ -x "$status" ] || continue
-    second=$(printf '%s' "$input" | "$status" 2>/dev/null)
-    [ -n "$second" ] && printf '\n%s' "$second"
-    break
-done
+[ -n "$second" ] && printf '\n%s' "$second"
 exit 0

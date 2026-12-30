@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import sync_status
 
@@ -34,7 +35,7 @@ class Status(unittest.TestCase):
         return re.sub(r"\033\[\d+m|\033]8;;[^\033]*\033\\", "", " | ".join(parts))
 
     def mac(self, cwd="/Code/app/sub"):
-        return self.plain(sync_status.on_mac(self.base, dict(cwd=cwd), time.time()))
+        return self.plain(sync_status.on_mac(self.base, dict(cwd=cwd), time.time())[2])
 
     def test_mac(self):
         self.assertEqual(
@@ -60,7 +61,7 @@ class Status(unittest.TestCase):
                 json.dumps(dict(time=when, problems=problems))
             )
             cwd = f"{self.base}/work/{NAME}"
-            return self.plain(sync_status.on_server(self.base, dict(cwd=cwd), time.time()))
+            return self.plain(sync_status.on_server(self.base, dict(cwd=cwd), time.time())[2])
 
         now = time.time()
         self.assertTrue(show(now, {}).endswith("| Server synced"))
@@ -75,7 +76,7 @@ class Status(unittest.TestCase):
         other = self.base / "cc-app-new-2"
         other.mkdir()
         (other / "active").write_text("/Code/app-new")
-        card = dict(key=other.name, project="App", branch="feat/pix-796-new-task",
+        card = dict(key=other.name, project="New app", branch="feat/pix-796-new-task",
                     preview=dict(url="https://new.example.dev", state="Ready"))
         (self.base / "board.json").write_text(
             json.dumps(dict(time=time.time(), cards=[CARD, card]))
@@ -89,13 +90,14 @@ class Status(unittest.TestCase):
 
         def show():
             asked = dict(cwd="/Code/app", transcript_path=str(log), session_id="a" * 36)
-            return " | ".join(sync_status.on_mac(self.base, asked, time.time()))
+            name, root, parts = sync_status.on_mac(self.base, asked, time.time())
+            return " | ".join([name, root, *parts])
 
         use("Read", file_path="/Code/app-new/a.php")
         self.assertIn("https://app.example.dev", show())
         use("Bash", command="cd /Code/app-new && ls")
         self.assertIn("https://new.example.dev", show())
-        self.assertIn("Preview PIX-796", show())
+        self.assertIn("New app | /Code/app-new | ", show())
         self.assertNotIn("https://app.example.dev", show())
         use("Edit", file_path="/Code/app/a.php")
         self.assertIn("https://app.example.dev", show())
@@ -103,12 +105,18 @@ class Status(unittest.TestCase):
         self.assertIn("https://new.example.dev", show())
         use("Edit", file_path="/elsewhere/b.php")
         self.assertIn("https://new.example.dev", show())
+        with patch.object(sync_status, "CODE", self.base):
+            (self.base / "unsynced/.git").mkdir(parents=True)
+            use("Edit", file_path=f"{self.base}/unsynced/src/c.php")
+            self.assertEqual(show(), f"unsynced | {self.base}/unsynced")
+        use("Bash", command="cd /Code/app-new")
+        self.assertIn("https://new.example.dev", show())
         with log.open("a") as f:
             f.write('{"message": {"content": [{"type": "tool_use"')
         self.assertIn("https://new.example.dev", show())
         log.write_text("")
         use("Edit", file_path="/Code/app/a.php")
-        self.assertNotIn("PIX-796", show())
+        self.assertNotIn("New app", show())
 
 
 if __name__ == "__main__":
