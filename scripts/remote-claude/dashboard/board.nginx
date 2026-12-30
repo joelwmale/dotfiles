@@ -14,7 +14,7 @@ server {
     add_header X-Robots-Tag "noindex, nofollow" always;
     add_header Cache-Control no-store always;
     location = / { try_files /index.html =404; }
-    location ~ ^/(app\.js|style\.css|state\.json)$ { try_files $uri =404; }
+    location ~ ^/(app\.js|style\.css|state\.json|manifest\.json|icon-(180|512)\.png)$ { try_files $uri =404; }
     location = /launch {
         allow MAC_IP;
         allow PHONE_IP;

@@ -224,7 +224,7 @@ covers up to 75 open same-repository PRs per repo, and file lists omit sensitive
 names and stop at 100 entries. Counts exclude untracked file contents.
 
 Install dashboard/collect.py and launch.py under ~/.local/share/cloud-code/board.
-Put index.html, app.js and style.css in its public directory with read access
+Put index.html, app.js, style.css, manifest.json and the icons in its public directory with read access
 for the web user. Install the cloud-board service and timer and cloud-launch
 service in ~/.config/systemd/user, reload systemd and enable the timer and
 launcher. Configure dashboard/board.nginx with the preview certificate,

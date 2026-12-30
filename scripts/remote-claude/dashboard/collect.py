@@ -228,6 +228,34 @@ def traffic(root, git):
     )
 
 
+def turn(key):
+    """When Claude last finished or asked something, from cloud-event."""
+    try:
+        stamp, kind = (base / "events" / key).read_text().split()
+        return dict(at=int(stamp) // 10**9, kind=kind)
+    except (OSError, ValueError):
+        return None
+
+
+def failure(name):
+    """The first recorded error line, shortened, for a failed preview."""
+    lines = read(registry / (name + ".problem")).get("lines") or []
+    return str(lines[1] if len(lines) > 1 else lines[0])[:160] if lines else ""
+
+
+def host():
+    memory = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        name, value = line.split(":")
+        memory[name] = int(value.split()[0])
+    total, _, free = shutil.disk_usage(base)
+    return dict(
+        memory=round(100 * (1 - memory["MemAvailable"] / memory["MemTotal"])),
+        load=round(100 * os.getloadavg()[0] / (os.cpu_count() or 1)),
+        disk=round(100 * (1 - free / total)),
+    )
+
+
 def preview(name, root, domain):
     meta = read(registry / (name + ".json"))
     if meta.get("root") == str(root) and re.fullmatch(
@@ -250,7 +278,9 @@ def preview(name, root, domain):
         )
     if (registry / (name + ".log")).exists():
         running = run("systemctl", "--user", "is-active", "cloud-prepare-" + name)
-        return dict(state="Building" if running == "active" else "Build failed")
+        if running == "active":
+            return dict(state="Building")
+        return dict(state="Build failed", error=failure(name))
     return dict(state="No preview")
 
 
@@ -298,6 +328,7 @@ def collect():
                 pr=info.get("rows", {}).get(branch),
                 githubError=bool(info.get("failed")),
                 agents=agents.get(key, []),
+                turn=turn(key),
                 preview=preview(key, root, domain),
                 changes=change,
                 commit=commit[0] if commit else "",
@@ -310,6 +341,7 @@ def collect():
         dict(
             time=int(dt.datetime.now().timestamp()),
             cards=cards,
+            host=host(),
             freeGiB=round(shutil.disk_usage(base).free / 2**30, 1),
         ),
         True,
