@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 os.umask(0o077)
-ALLOWED = re.compile(r"CLAUDE\.md|(rules|agents|hooks|skills)/(?!synced(/|$)).+")
+ALLOWED = re.compile(r"CLAUDE\.md|statusline\.sh|(rules|agents|hooks|skills)/(?!synced(/|$)).+")
 
 
 def install(stream, home):
@@ -61,6 +61,8 @@ def merge(path, managed):
     updated["hooks"] = managed["hooks"]
     updated.setdefault("permissions", {})["deny"] = managed["deny"]
     updated.setdefault("autoMode", {})["soft_deny"] = managed["soft_deny"]
+    if managed.get("statusLine"):
+        updated["statusLine"] = managed["statusLine"]
     if updated == settings:
         return
     if path.is_file():

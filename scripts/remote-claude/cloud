@@ -446,7 +446,17 @@ def launch():
             except Exception as e:
                 err.write_text(str(e))
                 raise
-            err.unlink(missing_ok=True)
+            else:
+                err.unlink(missing_ok=True)
+            finally:
+                from sync_status import report
+
+                sp.run(
+                    [*SSH, HOST, "cloud-status", "--mac"],
+                    input=json.dumps(report(BASE)).encode(),
+                    stderr=sp.DEVNULL,
+                    timeout=15,
+                )
         return
     if sys.argv[1:] == ["watch"]:
         watch()

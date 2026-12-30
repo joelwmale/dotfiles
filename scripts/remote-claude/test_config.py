@@ -27,11 +27,13 @@ class Config(unittest.TestCase):
         self.put("skills/synced/x/SKILL.md", "no")
         self.put("skills/.trash/old/SKILL.md", "no")
         self.put("CLAUDE.md", "main")
+        self.put("statusline.sh", "line")
         self.put(
             "settings.json",
             json.dumps(
                 {
                     "model": "opus",
+                    "statusLine": {"type": "command", "command": "x"},
                     "permissions": {"deny": ["Bash(sudo:*)"], "allow": ["x"]},
                     "hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": []}]},
                 }
@@ -58,6 +60,9 @@ class Config(unittest.TestCase):
         (self.remote / "settings.json").write_text('{"model": "server-model"}')
         self.assertTrue(self.push())
         self.assertEqual((self.remote / "rules/a.md").read_text(), "rules/a.md")
+        self.assertEqual((self.remote / "statusline.sh").read_text(), "line")
+        settings = json.loads((self.remote / "settings.json").read_text())
+        self.assertEqual(settings["statusLine"]["command"], "x")
         self.assertFalse((self.remote / "skills/synced").exists())
         self.assertFalse((self.remote / "skills/.trash").exists())
         settings = json.loads((self.remote / "settings.json").read_text())

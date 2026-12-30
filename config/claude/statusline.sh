@@ -1,6 +1,7 @@
 #!/bin/bash
 # Claude Code status line. Receives session JSON on stdin.
 # Renders: model | dir branch | context% | 5h limit | 7d limit
+# Synced projects get a second line from scripts/remote-claude/sync_status.py.
 #
 # Limit segments read "5h 48% 1h32m·11:57am" - percentage of the window used,
 # time remaining, and the wall-clock time it resets. Percentages are colour
@@ -48,19 +49,22 @@ until_ts() {
     fi
 }
 
+# BSD and GNU date read a timestamp differently.
+at_date() { date -r "$1" "$2" 2>/dev/null || date -d "@$1" "$2" 2>/dev/null; }
+
 # Wall-clock time a timestamp falls on: "11:57am", or "Sat 10am" if not today.
 # Minutes are omitted on the hour. For 24-hour clock, swap the %-I:%M/%-I
 # formats below for %H:%M and drop $ampm.
 at_ts() {
     local ts=$1 hhmm min ampm day=""
-    min=$(date -r "$ts" "+%M" 2>/dev/null) || return
+    min=$(at_date "$ts" "+%M") || return
     if [ "$min" = "00" ]; then
-        hhmm=$(date -r "$ts" "+%-I" 2>/dev/null)
+        hhmm=$(at_date "$ts" "+%-I")
     else
-        hhmm=$(date -r "$ts" "+%-I:%M" 2>/dev/null)
+        hhmm=$(at_date "$ts" "+%-I:%M")
     fi
-    ampm=$(date -r "$ts" "+%p" 2>/dev/null | tr '[:upper:]' '[:lower:]')
-    [ "$(date -r "$ts" "+%Y%m%d" 2>/dev/null)" != "$(date "+%Y%m%d")" ] \
+    ampm=$(at_date "$ts" "+%p" | tr '[:upper:]' '[:lower:]')
+    [ "$(at_date "$ts" "+%Y%m%d")" != "$(date "+%Y%m%d")" ] \
         && day="$(date -r "$ts" "+%a") "
     printf '%s%s%s' "$day" "$hhmm" "$ampm"
 }
@@ -103,3 +107,11 @@ week=$(round_pct "$(get '.rate_limits.seven_day.used_percentage')")
 [ -n "$week" ] && add "$(limit_segment 7d "$week" "$(get '.rate_limits.seven_day.resets_at')")"
 
 printf '%s' "$out"
+
+for status in "$HOME/.local/bin/cloud-status" "$HOME/Code/dotfiles/scripts/remote-claude/sync_status.py"; do
+    [ -x "$status" ] || continue
+    second=$(printf '%s' "$input" | "$status" 2>/dev/null)
+    [ -n "$second" ] && printf '\n%s' "$second"
+    break
+done
+exit 0

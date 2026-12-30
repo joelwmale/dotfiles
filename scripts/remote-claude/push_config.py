@@ -19,6 +19,8 @@ LIMIT = 2 * 1024 * 1024
 def collect(claude):
     """Return {relative path: file}. skills/synced belongs to Claude Code itself."""
     files = {"CLAUDE.md": claude / "CLAUDE.md"}
+    if (claude / "statusline.sh").is_file():
+        files["statusline.sh"] = claude / "statusline.sh"
     for folder in FOLDERS:
         root = (claude / folder).resolve()
         for path in sorted(root.rglob("*")):
@@ -47,6 +49,7 @@ def server_settings(settings, guard):
         "deny": settings.get("permissions", {}).get("deny", []),
         "soft_deny": settings.get("autoMode", {}).get("soft_deny", []),
         "hooks": hooks,
+        "statusLine": settings.get("statusLine"),
     }
 
 

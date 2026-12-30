@@ -193,6 +193,12 @@ history or tool connections, and it does not live-sync future conversations.
 
 ## Bringing a conversation back to the Mac
 
+## Status line
+
+Synced projects show a second line in Claude on both computers: where it runs,
+whether both sides match and why not, and links to the preview and pull request.
+sync_status.py draws it, and is installed on the server as cloud-status.
+
 ## Moving between the Mac and the server
 
 `claude` and `claude-local` compare both computers before opening. Whichever has

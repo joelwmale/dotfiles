@@ -47,7 +47,7 @@ if ! "${mux[@]}" has-session -t "=$target" 2>/dev/null; then
     cmd=("$HOME/.local/bin/claude" --settings "$base/agent-hooks.json" --remote-control "$label" --append-system-prompt "$(cat "$base/CLAUDE.md")")
   fi
   "${mux[@]}" new-session -d -s "$target" -c "$dir" -x 115 -y 36 \
-    env TERM=tmux-256color CLOUD_WORKSPACE="$id" "${cmd[@]}" "${@:2}"
+    env TERM=tmux-256color FORCE_HYPERLINK=1 CLOUD_WORKSPACE="$id" "${cmd[@]}" "${@:2}"
   "${mux[@]}" set-option -s focus-events on
 elif (( $# > 1 )); then
   echo 'Already running. Use the same launcher to reconnect without new arguments.' >&2
