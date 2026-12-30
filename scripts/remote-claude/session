@@ -17,6 +17,8 @@ case "${1:-attach}" in
     fi
     [[ -d $dir && ! -L $dir ]]
     exit ;;
+  state) exec python3 "$base/board/collect.py" --state "$id" ;;
+  stop) "${mux[@]}" kill-session -t "=$id" 2>/dev/null || true; exit 0 ;;
   mobile) [[ $# == 1 ]] || exit 64; agent=claude; verb=start ;;
   attach) agent=claude; verb=start ;;
   start|resume) verb=$1; agent=$2; shift ;;

@@ -9,6 +9,7 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
+from advance import advance
 from bridge import allowed, excluded_path
 from preview_names import label, worktrees
 
@@ -176,6 +177,34 @@ def start(branch, source):
         )
 
 
+def take(d):
+    """Move a branch to commits the Mac sent, once their files have synced."""
+    name, branch, old, new = [d[k] for k in ("name", "branch", "old", "new")]
+    root = work / name
+    check(
+        re.fullmatch("cc-[a-z0-9-]{1,58}", name)
+        and all(re.fullmatch("[0-9a-f]{40}", x) for x in (old, new))
+        and root.is_dir()
+        and root.resolve() == root
+        and (base / (name + ".ready")).exists()
+    )
+    check(git(root, "rev-parse", "refs/cloud-mac/" + name) == new, "Commits missing")
+    check(git(root, "branch", "--show-current") == branch, "Server switched branch")
+    check(git(root, "rev-parse", "HEAD") == old, "Server has newer commits")
+    try:
+        advance(root, "refs/heads/" + branch, new, excluded=lambda p: not safe(p))
+    except RuntimeError as e:
+        sys.exit(str(e))
+    git(root, "update-ref", "-d", "refs/cloud-mac/" + name)
+    # Refresh what GitHub has, so status does not show pushed work as unpushed.
+    sp.run(
+        ["git", "-C", root, "fetch", "-q", "origin"],
+        stdout=sp.DEVNULL,
+        stderr=sp.DEVNULL,
+        timeout=40,
+    )
+
+
 def inventory():
     out = {}
     for name in json.load(sys.stdin):
@@ -240,6 +269,8 @@ if cmd == "prepare":
     prepare(json.load(sys.stdin))
 elif cmd == "inventory":
     inventory()
+elif cmd == "advance":
+    take(json.load(sys.stdin))
 elif cmd == "start" and len(args) in (1, 2):
     start(args[0], args[1] if len(args) > 1 else None)
 elif cmd == "pre-commit":

@@ -1,6 +1,13 @@
 # Sourced last so existing "command claude -p" scripts still use the native binary.
 unalias claude claude-local 2>/dev/null
-function claude-local { command claude "$@"; }
+# With no arguments, brings the newest conversation, files and commits to this Mac.
+function claude-local {
+    if [[ $# -ne 0 || ! -t 0 || ! -t 1 ]]; then
+        command claude "$@"
+        return
+    fi
+    "$HOME/Code/dotfiles/scripts/remote-claude/cloud" local
+}
 function claude {
     if [[ ! -t 0 || ! -t 1 || "$1" == (-p|--print|--help|-h|--version|-v|auth|update|doctor|install|mcp|plugin|remote-control) ]]; then
         claude-local "$@"

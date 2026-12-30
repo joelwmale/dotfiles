@@ -7,14 +7,9 @@ import subprocess as sp
 import tempfile
 from pathlib import Path
 
-from bridge import reconcile, save
+from advance import advance, git
+from bridge import HERE, allowed, excluded_path, reconcile, save
 from preview_names import worktrees
-
-
-def git(root, *args):
-    return sp.check_output(["git", "-C", root, *args], text=True, timeout=120).rstrip(
-        "\n"
-    )
 
 
 def branch(root):
@@ -79,55 +74,71 @@ def prepare(root, state, ssh):
     )
 
 
-def advance(root, ref, sha):
-    old = git(root, "rev-parse", "HEAD")
-    if old == sha:
-        return
-
-    def ok(*args, env=None):
-        return (
-            sp.run(["git", "-C", root, *args], env=env, stdout=sp.DEVNULL).returncode
-            == 0
+def send(path, b, old, new, ssh, folder, name):
+    """Give the server commits made on the Mac, then move its branch to match."""
+    # Commits already on GitHub are not a new disclosure to the server.
+    fresh = [old + ".." + new, "--not", "--remotes=origin"]
+    if git(path, "rev-list", "--max-count=1", *fresh):
+        names = git(
+            path, "log", "-m", "--no-renames", "--name-only", "--format=", "-z", *fresh
         )
+        for p in set(re.split("[\0\n]", names)) - {""}:
+            if excluded_path(p) or not all(allowed(x) for x in Path(p).parts):
+                raise RuntimeError("Commit holds a file kept off the server: " + p)
+        scan = sp.run(
+            [
+                "gitleaks",
+                "git",
+                "--config",
+                HERE / "scanner.toml",
+                "--log-opts",
+                " ".join(fresh),
+                "--redact",
+                "--no-banner",
+                "--ignore-gitleaks-allow",
+                "--log-level",
+                "error",
+                path,
+            ],
+            stdout=sp.DEVNULL,
+            stderr=sp.DEVNULL,
+            timeout=120,
+        )
+        if scan.returncode:
+            raise RuntimeError("Commit not sent: it may hold a password or key")
+    git(
+        path,
+        "-c",
+        "core.hooksPath=/dev/null",
+        "push",
+        "--quiet",
+        "--no-verify",
+        folder,
+        "+" + new + ":refs/cloud-mac/" + name,
+    )
+    result = sp.run(
+        [*ssh, "cloud-git", "advance"],
+        input=json.dumps(dict(name=name, branch=b, old=old, new=new)),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if result.returncode:
+        lines = result.stderr.strip().splitlines()
+        raise RuntimeError("Server: " + (lines[-1] if lines else "commits not taken"))
 
-    if not ok("merge-base", "--is-ancestor", old, sha):
-        raise RuntimeError("History diverged. Review " + ref)
-    # Only move the index once all changed files already match. Never write a working file.
-    if not ok("diff", "--cached", "--quiet", "HEAD", "--"):
-        raise RuntimeError("Staged changes. Review " + ref)
-    with tempfile.TemporaryDirectory() as tmp:
-        env = dict(os.environ, GIT_INDEX_FILE=tmp + "/index")
-        changed = git(
-            root, "diff", "--no-renames", "--name-only", "-z", old, sha
-        ).split("\0")[:-1]
-        if not ok("read-tree", sha, env=env) or not ok(
-            "--literal-pathspecs", "diff", "--quiet", sha, "--", *changed, env=env
-        ):
-            raise RuntimeError("Waiting for matching source files for " + ref)
-        for p in git(
-            root,
-            "diff",
-            "--no-renames",
-            "--diff-filter=D",
-            "--name-only",
-            "-z",
-            old,
-            sha,
-        ).split("\0")[:-1]:
-            if os.path.lexists(root / p):
-                raise RuntimeError("Local file retained. Review " + ref)
-    if git(root, "symbolic-ref", "HEAD") != ref:
-        raise RuntimeError("Branch changed")
-    if not ok("read-tree", "-i", "-m", old, sha):
-        raise RuntimeError("Index changed")
-    try:
-        git(root, "update-ref", "-m", "remote Claude fast-forward", ref, sha, old)
-    except sp.CalledProcessError:
-        ok("read-tree", "-i", "-m", sha, old)
-        raise
+
+def ancestor(root, old, new):
+    return (
+        sp.run(
+            ["git", "-C", root, "merge-base", "--is-ancestor", old, new],
+            stderr=sp.DEVNULL,
+        ).returncode
+        == 0
+    )
 
 
-def recover(base, ssh, remote, locate, lock, connect):
+def recover(base, ssh, remote, locate, lock, connect, only=None):
     from policy import local_only
 
     roots = {}
@@ -136,6 +147,8 @@ def recover(base, ssh, remote, locate, lock, connect):
         if d["host"] == ssh[-1] and (cfg.parent / "active").exists():
             if not local_only(Path((cfg.parent / "active").read_text())):
                 roots[cfg.parent.name] = d
+    if only:
+        roots = {k: d for k, d in roots.items() if k == only}
     if not roots:
         return
     data = json.loads(
@@ -254,7 +267,13 @@ def recover(base, ssh, remote, locate, lock, connect):
                             raise RuntimeError(
                                 "Resolve source sync error before updating Git"
                             )
-                        advance(path, "refs/heads/" + b, sha)
+                        head = git(path, "rev-parse", "HEAD")
+                        if head != sha and ancestor(path, sha, head):
+                            folder = ssh[-1] + ":" + remote + key
+                            send(path, b, sha, head, ssh, folder, name)
+                            sha = head
+                        else:
+                            advance(path, "refs/heads/" + b, sha)
                         print(b, sha[:9], path)
                 except (
                     RuntimeError,

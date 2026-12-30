@@ -193,6 +193,21 @@ history or tool connections, and it does not live-sync future conversations.
 
 ## Bringing a conversation back to the Mac
 
+## Moving between the Mac and the server
+
+`claude` and `claude-local` compare both computers before opening. Whichever has
+the newest conversation is offered first, and files and commits are brought level.
+
+- `claude-local` stops an idle server session, copies its conversation here and
+  opens it with Chrome. It asks before stopping one that is working.
+- `claude` sends a newer Mac conversation up and continues it on the server.
+  Only message text is sent. Tool output, and lines that look private, stay here.
+- If both have new messages it asks which to use. Neither copy is deleted.
+
+Commits sync both ways every minute when one side is strictly ahead and the files
+match. Unpushed Mac commits are scanned first and stay here if they hold excluded
+files or possible secrets. Diverged branches are reported, never merged.
+
 Run `claude-here` in a project or its vultr-* folder to continue the latest
 server conversation on the Mac, with Claude in Chrome and the Mac's MCP servers.
 `claude-here --list` shows the choices and `claude-here ID` picks one. In a

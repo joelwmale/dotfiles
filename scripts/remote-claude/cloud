@@ -8,14 +8,15 @@ import select
 import subprocess as sp
 import sys
 import time
+from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 from policy import local_only
 
 # Run the original executable with its original cwd, arguments and umask.
-if sys.argv[1:2] in (["attach"], ["codex"]) and local_only(Path.cwd()):
-    native = "claude" if sys.argv[1] == "attach" else "codex"
+if sys.argv[1:2] in (["attach"], ["codex"], ["local"]) and local_only(Path.cwd()):
+    native = "codex" if sys.argv[1] == "codex" else "claude"
     os.execvp(native, [native, *sys.argv[2:]])
 
 from bridge import HERE, RULES, reconcile
@@ -259,7 +260,174 @@ def connect(path, state):
     (state / "active").write_text(str(path))
 
 
+def sync_now(root, state):
+    """Bring files and commits level on both sides. Returns the problem, if any."""
+    from git_link import recover
+    from reconnect import flush, git_problem
+
+    name = state.name
+
+    def live():
+        check_session(sessions()[name], state, reconnecting=True)
+
+    print("Checking both copies are up to date…", flush=True)
+    try:
+        with lock(state):
+            flush(name, live)
+            tick(root, state)
+            flush(name, live)
+            (state / "error").unlink(missing_ok=True)
+        marker = state / "linked.json"
+        group = json.loads(marker.read_text())["parent"] if marker.exists() else name
+        with lock(BASE), open(os.devnull, "w") as quiet, redirect_stdout(quiet):
+            recover(BASE, [*SSH, HOST], REMOTE, locate, lock, connect, only=group)
+    except (RuntimeError, OSError, ValueError, KeyError, sp.SubprocessError) as e:
+        # Other branches of the same project report here too.
+        listed = any(x.startswith("cc-") for x in str(e).splitlines())
+        problem = git_problem(str(e), name) if listed else str(e)
+        if problem:
+            return problem
+    if (state / "git.json").exists() or (state / "linked.json").exists():
+        theirs = sp.run(
+            [*SSH, HOST, "git", "-C", REMOTE + name, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        ).stdout.strip()
+        if theirs != git(root, "rev-parse", "HEAD"):
+            return "The commits differ. Run claude-sync status."
+    return ""
+
+
+def server(name, verb):
+    return sp.check_output(
+        [*SSH, HOST, "cloud-session", name, verb], text=True, timeout=20
+    ).strip()
+
+
+def busy(name):
+    return server(name, "state") in ("Working", "Approval")
+
+
+def level_or_ask(root, state):
+    from handover import ask
+
+    problem = sync_now(root, state)
+    if problem:
+        print("The two copies do not match:", problem, file=sys.stderr)
+        if not ask("Open it anyway?", default=False):
+            sys.exit(1)
+
+
+def same_work(root, name):
+    """The synced folder holding this checkout's exact commit, if it has its own."""
+    if (BASE / name / "active").exists() or git(root, "status", "--porcelain", "-uno"):
+        return None
+    for marker in BASE.glob("cc-*/linked.json"):
+        entry = json.loads(marker.read_text())
+        parent = BASE / entry["parent"] / "active"
+        path = Path(entry["path"])
+        if (
+            parent.exists()
+            and parent.read_text() == str(root)
+            and path.is_dir()
+            and git(path, "rev-parse", "HEAD") == git(root, "rev-parse", "HEAD")
+        ):
+            return path, entry["branch"]
+    return None
+
+
+def arriving(name, state, roots):
+    """Choose what the server continues: (its arguments, a Mac chat to send)."""
+    import handover
+    from history_return import workspaces
+
+    if handover.settled(state, roots) and server(name, "state") != "None":
+        return [], None
+    names, _ = workspaces(BASE, roots[0], name)
+    side, chat, other = handover.look(roots, names, [*SSH, HOST], own=name)
+    alive = server(name, "state")
+    if side in ("mac", "both"):
+        print("Latest on this Mac:", handover.describe(chat))
+        if side == "both":
+            print("The server's copy also has new messages:", handover.describe(other))
+        if alive in ("Working", "Approval"):
+            print("Server Claude is busy, so opening that. Run claude again after.")
+            return [], None
+        if handover.ask("Continue it on the server?"):
+            if handover.open_here(chat):
+                sys.exit("It is still open on this Mac. Type /exit there, then run claude again.")
+            return [], (chat, other)
+        handover.settle(state, roots)
+        return [], None
+    handover.settle(state, roots)
+    if alive == "None" and chat and chat["workspace"] == name:
+        print("Latest on the server:", handover.describe(chat))
+        if handover.ask("Continue it?"):
+            return ["--resume", chat["id"]], None
+    return [], None
+
+
+def go_local():
+    """claude-local: bring the newest conversation, files and commits to this Mac."""
+
+    def native(*args):
+        os.execvp("claude", ["claude", *args])
+
+    try:
+        root, name = locate(Path.cwd().resolve())
+    except (RuntimeError, OSError):
+        native()
+    state = BASE / name
+    if not (state / "active").is_file() or (state / "active").read_text() != str(root):
+        native()
+    import handover
+    from history_return import copy_here, workspaces
+
+    names, folders = workspaces(BASE, root, name)
+    try:
+        side, chat, other = handover.look([root], names, [*SSH, HOST])
+    except (RuntimeError, OSError, ValueError, sp.SubprocessError):
+        print("The server is unreachable, so this Mac may be behind.", file=sys.stderr)
+        if not handover.ask("Open Claude here anyway?", default=False):
+            sys.exit(1)
+        native()
+    if side == "both":
+        print("Latest on this Mac:", handover.describe(chat))
+        print("Latest on the server:", handover.describe(other))
+        if handover.ask("Both have new messages. Use the server's?"):
+            side, chat, other = "server", other, chat
+        else:
+            side = "mac"
+    elif side != "new" and (side != "mac" or other):
+        print("Latest conversation:", handover.describe(chat))
+        if not handover.ask("Continue it on this Mac?"):
+            side = "new"
+    for key in {name, *([chat["workspace"]] if side in ("server", "same") else [])}:
+        if busy(key):
+            print("Claude is still working on the server.")
+            if not handover.ask("Stop it and continue here?", default=False):
+                sys.exit("Left it running. Run claude to open it.")
+        if side != "new":
+            server(key, "stop")
+    level_or_ask(root, state)
+    trees = {}
+    for key in folders:
+        for f in ("linked.json", "git.json"):
+            if (BASE / key / f).exists():
+                trees[key] = json.loads((BASE / key / f).read_text())["branch"]
+    extra = ["--append-system-prompt", handover.note(folders, trees)]
+    if side == "server":
+        copy_here(chat, root, folders, [*SSH, HOST], extra)
+    if side == "same" or (side == "mac" and other):
+        mine = other if side == "same" else chat
+        native("--resume", mine["id"], "--chrome", *extra)
+    native("--chrome", *extra)
+
+
 def launch():
+    if sys.argv[1:] == ["local"]:
+        go_local()
     if sys.argv[1:] == ["git"]:
         from git_link import recover
         from push_config import push
@@ -334,9 +502,25 @@ def launch():
     def same_branch():
         return not local_only(root) and locate(root) == (root, name)
 
+    resume, moving, roots = [], None, [root]
+    if mode == "attach" and agent == "claude" and not sys.argv[2:]:
+        import handover
+
+        found = same_work(root, name)
+        if found and handover.ask(f"{found[1]} has its own folder on the server. Open that?"):
+            root, name = locate(found[0])
+            state = BASE / name
+            roots = [root, *roots]
+        try:
+            resume, moving = arriving(name, state, roots)
+        except (OSError, ValueError, KeyError, RuntimeError, sp.SubprocessError):
+            print("Could not compare conversations with the server.", file=sys.stderr)
+
     if (
         mode == "attach"
         and not sys.argv[2:]
+        and not resume
+        and not moving
         and (state / "active").is_file()
         and (state / "active").read_text() == str(root)
     ):
@@ -462,6 +646,18 @@ def launch():
                 )
     if (state / "error").exists():
         raise RuntimeError((state / "error").read_text())
+    if moving:
+        if busy(name):
+            raise RuntimeError("Server Claude started working. Run claude again after.")
+        server(name, "stop")
+    if resume or moving:
+        level_or_ask(root, state)
+    if moving:
+        from history_return import workspaces
+
+        _, folders = workspaces(BASE, root, name)
+        resume = ["--resume", handover.send(*moving, name, folders, [*SSH, HOST])]
+        handover.settle(state, roots)
     if mode == "flush":
         return
     if web and (
@@ -511,7 +707,12 @@ def launch():
         return
     sys.exit(
         terminal(
-            [*SSH, HOST], name, agent, start=True, args=sys.argv[2:], guard=same_branch
+            [*SSH, HOST],
+            name,
+            agent,
+            start=True,
+            args=resume or sys.argv[2:],
+            guard=same_branch,
         )
     )
 

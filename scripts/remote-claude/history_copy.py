@@ -150,28 +150,7 @@ def install(dest, workspace, payload):
         with tempfile.NamedTemporaryFile(mode="w", dir=dest) as f:
             for role, stamp, text in turns:
                 mid = str(uuid.uuid4())
-                message = dict(role=role, content=text)
-                if role == "assistant":
-                    message.update(
-                        type="message",
-                        id="msg_" + mid.replace("-", ""),
-                        model="imported",
-                        content=[dict(type="text", text=text)],
-                        stop_reason="end_turn",
-                        stop_sequence=None,
-                        usage=dict(input_tokens=0, output_tokens=0),
-                    )
-                row = dict(
-                    type=role,
-                    userType="external",
-                    isSidechain=False,
-                    uuid=mid,
-                    parentUuid=parent,
-                    timestamp=stamp,
-                    sessionId=sid,
-                    cwd=str(workspace),
-                    message=message,
-                )
+                row = turn_row(role, stamp, text, mid, parent, sid, workspace)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 parent = mid
             f.flush()
@@ -183,6 +162,85 @@ def install(dest, workspace, payload):
                 continue
             count += 1
     return count
+
+
+def extend(work, name, d):
+    """Continue a server conversation with turns made on the Mac."""
+    projects = Path.home() / ".claude/projects"
+    dest = projects / key(work / name)
+    dest.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if dest.is_symlink() or not d["turns"]:
+        raise ValueError("invalid conversation")
+    lines, parent, sid = [], None, str(uuid.uuid4())
+    if d.get("id"):
+        if str(uuid.UUID(d["id"])) != d["id"] or not re.fullmatch(
+            "cc-[a-z0-9-]{1,58}", d["workspace"]
+        ):
+            raise ValueError("invalid conversation")
+        source = projects / key(work / d["workspace"]) / (d["id"] + ".jsonl")
+        for line in source.read_text(errors="replace").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("type") in ("user", "assistant", "system", "attachment"):
+                if not row.get("isSidechain"):
+                    parent = row.get("uuid") or parent
+            elif d["workspace"] != name:
+                continue
+            if d["workspace"] != name:
+                row["sessionId"] = sid
+                if "cwd" in row:
+                    row["cwd"] = str(work / name)
+                lines.append(json.dumps(row, ensure_ascii=False))
+        if d["workspace"] == name:
+            sid = d["id"]
+    moved = "This conversation continued on the Mac and is now back on the server. "
+    moved += "Tool output from the Mac is not included. Check files before relying on it."
+    last = d["turns"][-1][2]
+    for mid, role, stamp, text in [
+        *d["turns"],
+        (str(uuid.uuid4()), "user", last, "<system-reminder>" + moved + "</system-reminder>"),
+    ]:
+        if role not in ("user", "assistant"):
+            raise ValueError("invalid turn")
+        row = turn_row(role, stamp, text, str(uuid.UUID(mid)), parent, sid, work / name)
+        if text.startswith("<system-reminder>"):
+            row["isMeta"] = True
+        lines.append(json.dumps(row, ensure_ascii=False))
+        parent = mid
+    target = dest / (sid + ".jsonl")
+    # One append, so an interrupted write cannot damage what was already there.
+    old = target.read_bytes() if target.exists() else b""
+    lead = b"" if not old or old.endswith(b"\n") else b"\n"
+    with target.open("ab") as f:
+        f.write(lead + ("\n".join(lines) + "\n").encode())
+    return sid
+
+
+def turn_row(role, stamp, text, mid, parent, sid, workspace):
+    message = dict(role=role, content=text)
+    if role == "assistant":
+        message.update(
+            type="message",
+            id="msg_" + mid.replace("-", ""),
+            model="imported",
+            content=[dict(type="text", text=text)],
+            stop_reason="end_turn",
+            stop_sequence=None,
+            usage=dict(input_tokens=0, output_tokens=0),
+        )
+    return dict(
+        type=role,
+        userType="external",
+        isSidechain=False,
+        uuid=mid,
+        parentUuid=parent,
+        timestamp=stamp,
+        sessionId=sid,
+        cwd=str(workspace),
+        message=message,
+    )
 
 
 def import_parent(root, state, ssh):
@@ -250,8 +308,8 @@ if __name__ == "__main__":
     root = Path.home() / ".local/share/cloud-code/work" / name
     if not root.is_dir() or root.resolve() != root:
         sys.exit(2)
-    print(
-        install(
-            Path.home() / ".claude/projects" / key(root), root, json.load(sys.stdin)
-        )
-    )
+    payload = json.load(sys.stdin)
+    if isinstance(payload, dict):
+        print(extend(root.parent, name, payload))
+    else:
+        print(install(Path.home() / ".claude/projects" / key(root), root, payload))

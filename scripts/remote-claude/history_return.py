@@ -94,7 +94,10 @@ def bring(root, names, folders, ssh, args):
         chats = [c for c in chats if c["id"].startswith(wanted)]
         if len(chats) != 1:
             raise RuntimeError("No single match. See claude-here --list")
-    chat = chats[0]
+    copy_here(chats[0], root, folders, ssh, args)
+
+
+def copy_here(chat, root, folders, ssh, args):
     raw = sp.run(
         [*ssh, "gzip -c " + quote(chat["path"])],
         stdout=sp.PIPE,
@@ -109,8 +112,7 @@ def bring(root, names, folders, ssh, args):
         for row in convert(lines, session, root, folders):
             out.write(row + "\n")
     os.replace(out.name, folder / (session + ".jsonl"))
-    print("Continuing on this Mac:", describe(chat))
-    print("The server copy is unchanged. Work in one of them at a time.", flush=True)
+    print("Continuing on this Mac. The server keeps its copy.", flush=True)
     os.chdir(root)
     if os.environ.get("CLAUDE_HERE_PRINT"):
         print(session)

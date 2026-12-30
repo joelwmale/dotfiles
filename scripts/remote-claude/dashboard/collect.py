@@ -351,5 +351,8 @@ def collect():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--label"]:
         print(launch_label(sys.argv[2]))
+    elif sys.argv[1:2] == ["--state"]:
+        claude = [a for a in sessions().get(sys.argv[2], []) if a["name"] == "Claude"]
+        print(claude[0]["state"] if claude else "None")
     else:
         collect()
