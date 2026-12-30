@@ -199,6 +199,7 @@ def take(d):
     # Refresh what GitHub has, so status does not show pushed work as unpushed.
     sp.run(
         ["git", "-C", root, "fetch", "-q", "origin"],
+        env=dict(os.environ, GIT_TERMINAL_PROMPT="0"),
         stdout=sp.DEVNULL,
         stderr=sp.DEVNULL,
         timeout=40,
