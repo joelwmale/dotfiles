@@ -26,7 +26,6 @@ function codex-phone { claude-sync phone; }
 function claude-dashboard { claude-sync board; }
 function sessions-cloud { /opt/homebrew/bin/python3 "$HOME/Code/dotfiles/scripts/remote-claude/companion.py" pick; }
 function cloud-health { /opt/homebrew/bin/python3 "$HOME/Code/dotfiles/scripts/remote-claude/companion.py" health; }
-# Aliases win over the dev server function c in .functions. \c still runs it.
 alias c=claude cl=claude-local ch=claude-here cs=claude-sync cpv=claude-preview cdb=claude-dashboard
 if [[ -o interactive && "$TERM_PROGRAM" == ghostty ]]; then
     function _cloud_picker { sessions-cloud; zle redisplay; }
