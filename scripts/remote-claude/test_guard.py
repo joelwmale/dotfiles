@@ -131,6 +131,18 @@ class Guard(unittest.TestCase):
         (guard.BASE / "CLAUDE.md").write_text("cloud one")
         self.assertIn("cloud one", self.hook("prompt"))
 
+    def test_reports_setup_failure_once_and_only_for_this_project(self):
+        folder = guard.BASE / "previews"
+        folder.mkdir()
+        data = dict(root="/new", message="php failed", lines=["boom"], common="/other")
+        (folder / "a.problem").write_text(json.dumps(data))
+        self.assertEqual(self.hook("post"), "")
+        data["common"] = str(self.root / ".git")
+        (folder / "b.problem").write_text(json.dumps(data))
+        self.assertIn("boom", self.hook("post"))
+        self.assertEqual(self.hook("post"), "")
+        self.assertEqual(self.hook("prompt"), "")
+
     def test_compaction_repeats_what_changed_since_launch(self):
         cloud = guard.BASE / "CLAUDE.md"
         cloud.write_text("one")

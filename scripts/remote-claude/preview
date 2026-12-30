@@ -14,6 +14,7 @@ import sys
 import time
 from pathlib import Path
 
+import preview_db
 from preview_names import label, pr_worktree, suggest, worktrees
 
 os.umask(0o077)
@@ -116,11 +117,11 @@ args = sys.argv[1:]
 if args[:1] == ["--start"]:
     # An initial Composer install + migrations can take minutes. Never hold up
     # the interactive terminal or tie that job to the SSH connection.
-    _, name, project, hint = args
+    _, name, *labels = args
     if (
         not re.fullmatch("cc-[a-z0-9-]{1,58}", name)
-        or label(project) != project
-        or label(hint) != hint
+        or len(labels) not in (0, 2)
+        or any(label(x) != x for x in labels)
         or not (base / (name + ".ready")).is_file()
     ):
         sys.exit("Invalid workspace")
@@ -137,13 +138,12 @@ if args[:1] == ["--start"]:
                 "--setenv=PATH="
                 + str(home / ".local/bin")
                 + ":/usr/local/bin:/usr/bin:/bin",
+                "--working-directory=" + str(base / "work" / name),
                 "--property=UMask=0077",
                 "--property=Nice=5",
                 "--property=NoNewPrivileges=yes",
                 str(Path(__file__).resolve()),
-                name,
-                project,
-                hint,
+                *([name, *labels] if labels else []),
             ],
             check=True,
         )
@@ -255,6 +255,7 @@ if os.path.lexists(target) and (not target.is_symlink() or target.readlink() != 
     sys.exit("Hostname belongs to another preview")
 url = "https://" + slug + "." + domain
 log = registry / (name + ".log")
+problem = registry / (name + ".problem")
 
 
 def run(*args):
@@ -262,7 +263,9 @@ def run(*args):
         try:
             sp.run(args, stdout=out, stderr=sp.STDOUT, check=True, timeout=480)
         except sp.SubprocessError:
-            sys.exit(f"{args[0]} failed for {name}. Check {log}")
+            message = f"{args[0]} failed for {name}. Check {log}"
+            preview_db.record_problem(problem, root, message, log)
+            sys.exit(message)
 
 
 def signature(*paths):
@@ -290,29 +293,37 @@ if Path("artisan").is_file():
         Path(folder).mkdir(parents=True, exist_ok=True)
     env = root / ".env"
     marker = "# Local preview " + name
+    user = pwd.getpwuid(os.getuid()).pw_name
+    config = base / "mysql-project"
+    schema = None
+    if (
+        config.is_file() and project == config.read_text().strip()
+    ) or preview_db.tests_on_mysql(root):
+        schema = preview_db.schema(project, name)
+    saved = base / (name + ".env")
+    generated = env.is_file() and saved.is_file() and not env.is_symlink()
+    if (
+        generated
+        and not old
+        and schema
+        and env.read_bytes() == saved.read_bytes()
+        and "DB_CONNECTION=sqlite" in env.read_text()
+        and not preview_db.create(schema, user)
+    ):
+        # Setup never finished on SQLite, so there is no preview data to lose.
+        env.write_text(preview_db.to_mysql(env.read_text(), schema, user))
+        saved.write_bytes(env.read_bytes())
     if not env.exists():
         key = base64.b64encode(secrets.token_bytes(32)).decode()
         db = "DB_CONNECTION=sqlite\nDB_DATABASE=" + str(
             root / "database/database.sqlite"
         )
-        config = base / "mysql-project"
-        if (
-            config.is_file()
-            and project == config.read_text().strip()
-            and re.fullmatch("[a-z0-9]{1,32}", project)
-        ):
-            user = pwd.getpwuid(os.getuid()).pw_name
-            schema = project + "_preview_" + name[-12:]
-            run(
-                "mysql",
-                "-u" + user,
-                "-e",
-                "CREATE DATABASE IF NOT EXISTS " + schema + " CHARACTER SET utf8mb4",
-            )
-            db = (
-                f"DB_CONNECTION=mysql\nDB_HOST=localhost\nDB_SOCKET=/var/run/mysqld/mysqld.sock\nDB_USERNAME={user}\nDB_DATABASE="
-                + schema
-            )
+        refused = preview_db.create(schema, user) if schema else None
+        if refused:
+            with log.open("a") as out:
+                out.write(f"Using SQLite because MySQL refused: {refused}\n")
+        if schema and not refused:
+            db = preview_db.mysql_lines(schema, user)
         else:
             Path("database/database.sqlite").touch(exist_ok=False)
         with env.open("x") as f:
@@ -349,6 +360,12 @@ if Path("artisan").is_file():
     ):
         run("composer", "install", "--no-interaction", "--prefer-dist", "--no-progress")
     record["composer"] = old.get("composer") if assets else composer
+    packages = None
+    if Path("package-lock.json").is_file():
+        # Before migrations, so a database problem still leaves usable packages.
+        packages = signature(Path("package-lock.json"), Path("package.json"))
+        if old.get("packages") != packages or not Path("node_modules").exists():
+            run("npm", "ci", "--no-audit", "--no-fund")
     migrations = signature(*sorted(Path("database/migrations").glob("*.php")))
     if not assets and old.get("migrations") != migrations:
         run("php", "artisan", "migrate", "--no-interaction")
@@ -359,10 +376,7 @@ if Path("artisan").is_file():
         and not Path("public/storage").is_symlink()
     ):
         run("php", "artisan", "storage:link")
-    if Path("package-lock.json").is_file():
-        packages = signature(Path("package-lock.json"), Path("package.json"))
-        if old.get("packages") != packages or not Path("node_modules").exists():
-            run("npm", "ci", "--no-audit", "--no-fund")
+    if packages:
         record["packages"] = packages
         record["assets"] = fingerprint(root)
         if (
@@ -391,4 +405,5 @@ tmp = meta.with_suffix(".tmp")
 tmp.write_text(json.dumps(record))
 tmp.replace(meta)
 (registry / (name + ".failed")).unlink(missing_ok=True)
+problem.unlink(missing_ok=True)
 print(url, flush=True)

@@ -162,6 +162,18 @@ def start(branch, source):
     (base / (name + ".branch")).write_text(branch)
     (base / (name + ".ready")).touch()
     print(dest)
+    if all((dest / f).is_file() for f in ("artisan", "composer.lock", "public/index.php")):
+        queued = sp.run(
+            [here / "cloud-preview", "--start", name],
+            stdout=sp.DEVNULL,
+            stderr=sp.DEVNULL,
+        )
+        print(
+            "Installing dependencies in the background. Run cloud-preview there to wait."
+            if queued.returncode == 0
+            else "Dependencies not queued. Run cloud-preview there.",
+            file=sys.stderr,
+        )
 
 
 def inventory():

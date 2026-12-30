@@ -160,6 +160,30 @@ def instructions():
     }
 
 
+def setup_problems(cwd, seen):
+    """Return new preview or install failures in any folder of this repository."""
+    files = sorted((BASE / "previews").glob("*.problem"))
+    if not files or not managed(cwd):
+        return None
+    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    texts = []
+    for file in files:
+        try:
+            stamp, data = file.stat().st_mtime_ns, json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if data["common"] != common or seen.get(file.name) == stamp:
+            continue
+        seen[file.name] = stamp
+        texts.append(
+            f"Background setup of {data['root']} failed: {data['message']}\n"
+            + "\n".join(data["lines"])
+        )
+    if not texts:
+        return None
+    return "\n\n".join(texts) + "\n\nFix it or tell the user, then run cloud-preview."
+
+
 def context(event, text):
     print(
         json.dumps(
@@ -190,21 +214,26 @@ def run(mode, data):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     file = folder / (session + ".json")
     state = json.loads(file.read_text()) if file.is_file() else {}
+    failed = None
+    if mode in ("post", "prompt"):
+        failed = setup_problems(cwd, state.setdefault("problems", {}))
     if mode == "post":
         problem = switched(cwd)
         now = problem[2] if problem else None
-        if now == state.get("switched"):
+        if now == state.get("switched") and not failed:
             return
-        state["switched"] = now
-        file.write_text(json.dumps(state))
-        if problem:
+        texts = [failed] if failed else []
+        if problem and now != state.get("switched"):
             root, branch, now = problem
-            context(
-                "PostToolUse",
+            texts.append(
                 f"{root} syncs to the Mac and must stay on {branch}, but is on {now}. "
                 "Stop and tell the user. Do not discard edits or commits. Move the "
-                f"work to a `cloud-git start` folder, then switch back to {branch}.",
+                f"work to a `cloud-git start` folder, then switch back to {branch}."
             )
+        state["switched"] = now
+        file.write_text(json.dumps(state))
+        if texts:
+            context("PostToolUse", "\n\n".join(texts))
         return
     current = instructions()
     if mode == "start":
@@ -221,6 +250,9 @@ def run(mode, data):
     seen = state.get("seen", {})
     changed = [f for f, digest in current.items() if seen.get(f) != digest]
     if not changed:
+        if failed:
+            file.write_text(json.dumps(state))
+            context("UserPromptSubmit", failed)
         return
     state["seen"] = current
     state.setdefault("launch", {})
@@ -232,7 +264,7 @@ def run(mode, data):
         text += " Read these now and follow them: " + ", ".join(others) + "."
     if cloud in changed:
         text += " Current server instructions:\n\n" + Path(cloud).read_text()
-    context("UserPromptSubmit", text)
+    context("UserPromptSubmit", text + (f"\n\n{failed}" if failed else ""))
 
 
 if __name__ == "__main__":

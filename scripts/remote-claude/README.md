@@ -116,7 +116,9 @@ made while the Mac is off. Refresh the page after a build. Build errors are
 reported by --list. After fixing an error rerun cloud-preview. Private build
 logs live in ~/.local/share/cloud-code/previews. Dependencies and migrations
 are checked at provisioning or manual refresh. The default is a dedicated
-SQLite database, or a per-workspace MySQL schema for the configured project.
+SQLite database, or a per-workspace MySQL schema when phpunit.xml tests on MySQL.
+`cloud-git start` queues the same setup for a new Laravel worktree. Failures reach
+the Claude session through guard.py.
 There is no automatic production data import or application-specific seeding.
 
 ## Git while the Mac is offline
@@ -155,7 +157,7 @@ and cloud-image-clean.timer under ~/.config/systemd/user. Create the directory
 `systemctl --user enable --now cloud-image-clean.timer`. Use the cloudclaude
 bindings from config/ghostty/config and keep ghostty.applescript, clipboard.js
 and ghostty_io.py with the local launcher.
-Copy cloud-config, cloud-test, chromium, guard.py, cloud-mouse.conf, preview_names.py, cloud-git, bridge.py, exclude and scanner.toml alongside
+Copy cloud-config, cloud-test, preview_db.py, chromium, guard.py, cloud-mouse.conf, preview_names.py, cloud-git, bridge.py, exclude and scanner.toml alongside
 both Python launchers. Install Gitleaks on Linux. Authenticate gh on both hosts,
 run gh auth setup-git on Linux and create a dedicated Ed25519 signing key at
 ~/.ssh/cloud-sign on Linux. Keep the private key there. Install

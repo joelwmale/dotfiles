@@ -17,6 +17,15 @@ SOCKET = "/var/run/mysqld/mysqld.sock"
 GRANTS = ".local/share/cloud-code/test-grants.sql"
 
 
+def fallback(root):
+    """For projects that leave DB_DATABASE empty in phpunit.xml."""
+    p = sp.run(
+        ["git", "-C", root, "config", "cloud.project"], capture_output=True, text=True
+    )
+    project = re.sub("[^a-z0-9]", "_", (p.stdout.strip() or root.name).lower())
+    return project[:40] + "_test"
+
+
 def database(root):
     for name in ("phpunit.xml", "phpunit.xml.dist"):
         if (root / name).is_file():
@@ -25,7 +34,7 @@ def database(root):
                 for e in ElementTree.parse(root / name).iterfind("./php/*")
                 if e.tag in ("env", "server")
             }
-            return env.get("DB_CONNECTION"), env.get("DB_DATABASE") or ""
+            return env.get("DB_CONNECTION"), env.get("DB_DATABASE") or fallback(root)
     sys.exit("No phpunit.xml here. Run this from the project root.")
 
 
@@ -36,7 +45,7 @@ def main(command):
     if connection != "mysql":
         os.execvp(command[0], command)
     if not re.fullmatch(r"[a-z0-9_]+_test[a-z0-9_]*", name):
-        sys.exit(f"Refusing to run: {name or 'no database'} is not a test database.")
+        sys.exit(f"Refusing to run: {name} is not a test database.")
     made = sp.run(
         ["mysql", "-e", f"CREATE DATABASE IF NOT EXISTS `{name}`"],
         capture_output=True,
@@ -60,6 +69,7 @@ def main(command):
             DB_SOCKET=SOCKET,
             DB_USERNAME=getpass.getuser(),
             DB_PASSWORD="",
+            DB_DATABASE=name,
         )
         return sp.call(command, env=env)
 
