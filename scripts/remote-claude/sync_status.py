@@ -143,12 +143,13 @@ def follow(base, asked, find):
     return find(path) or opened, opened
 
 
-def working_in(card, name, opened):
-    """Name the folder only when it is not the one Claude was opened in."""
+def task(card, name, opened):
+    """Short name of the agent's folder, only when it is not the one Claude was opened in."""
     if name == opened:
-        return []
-    where = f"{card.get('project', '')} {card.get('branch', '')}".strip()
-    return [f"working in {where or name}"[:60]]
+        return ""
+    branch = card.get("branch") or name
+    ticket = re.search(r"(?<![a-z0-9])[a-z]{2,6}-\d+", branch, re.I)
+    return " " + (ticket[0].upper() if ticket else branch.split("/")[-1][:20])
 
 
 def age(seconds):
@@ -162,26 +163,26 @@ def link(label, url, colour=CYAN):
     return f"\033]8;;{url}\033\\{colour}{label}{RESET}\033]8;;\033\\"
 
 
-def links(card):
+def links(card, where):
     parts = []
     preview = card.get("preview") or {}
     url, state = preview.get("url", ""), preview.get("state")
     if re.fullmatch(r"https://[a-z0-9.-]+", url):
         ready = state == "Ready"
-        parts.append(link("Preview" if ready else "Preview not loading", url,
+        parts.append(link(f"Preview{where}" + ("" if ready else " not loading"), url,
                           CYAN if ready else RED))
     elif state == "Building":
-        parts.append(DIM + "Preview building" + RESET)
+        parts.append(DIM + f"Preview{where} building" + RESET)
     elif state == "Build failed":
-        parts.append(RED + "Preview failed" + RESET)
+        parts.append(RED + f"Preview{where} failed" + RESET)
+    elif where:
+        parts.append(DIM + where.strip() + RESET)
     pr, repo = card.get("pr") or {}, card.get("repo", "")
     if isinstance(pr.get("number"), int) and re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         checks = pr.get("checks", "")
         colour = {"Failed": RED, "Pending": YELLOW}.get(checks, CYAN)
-        label = f"PR #{pr['number']}" + (f" checks {checks.lower()}" if checks else "")
+        label = f"PR #{pr['number']}" + (f" {checks.lower()}" if checks else "")
         parts.append(link(label, f"https://github.com/{repo}/pull/{pr['number']}", colour))
-    if card.get("pending"):
-        parts.append(f"{YELLOW}{card['pending']} not pushed{RESET}")
     return parts
 
 
@@ -206,14 +207,6 @@ def server_folder(base):
     return find
 
 
-def held_back(blocked):
-    if not blocked:
-        return []
-    first = Path(sorted(blocked)[0]).name
-    more = f" and {len(blocked) - 1} more" if len(blocked) > 1 else ""
-    return [f"{YELLOW}{first}{more} held back by password scan{RESET}"]
-
-
 def on_mac(base, asked, now):
     name, opened = follow(base, asked, mac_folder(base))
     if not name:
@@ -222,16 +215,18 @@ def on_mac(base, asked, now):
     card = next((c for c in board.get("cards", []) if c["key"] == name), {})
     wrong = problem(base, name)
     if wrong:
-        sync = f"{RED}not in sync: {wrong}{RESET}"
+        sync = f"{RED}Mac not in sync: {wrong}{RESET}"
     elif now - board.get("time", 0) > STALE:
-        sync = f"{YELLOW}server unreachable, check Tailscale or wifi{RESET}"
+        sync = f"{YELLOW}Mac can't reach server, check Tailscale{RESET}"
     else:
-        sync = f"{GREEN}in sync with server{RESET}"
-    parts = [f"{CYAN}Mac{RESET}", *working_in(card, name, opened), sync]
-    parts += held_back(load(base / name / "blocked.json"))
+        sync = f"{GREEN}Mac synced{RESET}"
+    parts = [*links(card, task(card, name, opened)), sync]
+    held = len(load(base / name / "blocked.json"))
+    if held:
+        parts.append(f"{DIM}{held} held back{RESET}")
     if any(a["state"] in ("Working", "Approval") for a in card.get("agents", [])):
-        parts.append(f"{RED}Claude is also working on the server{RESET}")
-    return parts + links(card)
+        parts.append(f"{RED}Claude also on server{RESET}")
+    return parts
 
 
 def on_server(base, asked, now):
@@ -242,15 +237,14 @@ def on_server(base, asked, now):
     wrong = mac.get("problems", {}).get(name)
     quiet = now - mac.get("time", 0)
     if wrong:
-        sync = f"{RED}not in sync: {wrong}{RESET}"
+        sync = f"{RED}Server not in sync: {wrong}{RESET}"
     elif quiet > STALE:
-        sync = f"{DIM}Mac offline {age(quiet)}, will catch up{RESET}"
+        sync = f"{DIM}Server, Mac offline {age(quiet)}{RESET}"
     else:
-        sync = f"{GREEN}in sync with Mac{RESET}"
+        sync = f"{GREEN}Server synced{RESET}"
     board = load(base / "board/public/state.json")
     card = next((c for c in board.get("cards", []) if c["key"] == name), {})
-    where = working_in(card, name, opened)
-    return [f"{CYAN}Server{RESET}", *where, sync, *links(card)]
+    return [*links(card, task(card, name, opened)), sync]
 
 
 def main():
