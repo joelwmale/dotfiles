@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+import os
+import plistlib
+import subprocess as sp
+from pathlib import Path
+
+label = "local.remote-claude.git"
+service = "gui/" + str(os.getuid())
+plist = Path.home() / "Library/LaunchAgents" / (label + ".plist")
+job = dict(
+    Label=label,
+    ProgramArguments=[str(Path(__file__).resolve().with_name("cloud")), "git"],
+    RunAtLoad=True,
+    StartInterval=60,
+    ProcessType="Background",
+    EnvironmentVariables={
+        "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    },
+)
+plist.parent.mkdir(parents=True, exist_ok=True)
+if plist.exists():
+    sp.run(["launchctl", "bootout", service + "/" + label], check=False)
+plist.write_bytes(plistlib.dumps(job))
+sp.run(["launchctl", "bootstrap", service, plist], check=True)

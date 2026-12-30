@@ -128,8 +128,8 @@ quit-after-last-window-closed = true
 
 # Advanced Features for Power Users
 
-# Copy on select (like tmux) - instantly copy selected text
-copy-on-select = true
+# Keep the clipboard unchanged until Command-C.
+copy-on-select = none
 
 # Window opacity (0.0-1.0) - see code underneath terminal
 # Uncomment to enable transparency
@@ -154,3 +154,12 @@ keybind = cmd+shift+n=new_window
 
 # OSC 133 support for better prompt integration
 # Works with your zsh setup for semantic prompt markers
+
+# Only activated on the Ghostty surface attached to remote Claude.
+keybind = cloudclaude/cmd+c=copy_to_clipboard
+keybind = chain=text:\x1b[9971~
+keybind = cloudclaude/cmd+v=text:\x1b[9972~
+keybind = cmd+p=text:\x1b[9973~
+keybind = cloudclaude/cmd+p=text:\x1b[9973~
+# Detach tmux without pressing Control (reserved for dictation).
+keybind = cloudclaude/cmd+escape=text:\x02\x64

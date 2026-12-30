@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Only record a managed session's last event, never its hook payload."""
+
+import os, re, sys, time, tempfile
+from pathlib import Path
+
+key = os.environ.get("CLOUD_WORKSPACE", "")
+if re.fullmatch("cc-[a-z0-9-]{1,64}", key) and sys.argv[1:] in (["ready"], ["input"]):
+    folder = Path.home() / ".local/share/cloud-code/events"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=folder, mode="w", delete=False) as tmp:
+        tmp.write(f"{time.time_ns()} {sys.argv[1]}")
+    os.replace(tmp.name, folder / key)

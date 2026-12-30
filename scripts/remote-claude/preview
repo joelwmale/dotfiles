@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Register an isolated PHP public directory on the existing private nginx wildcard."""
+
+import base64
+import fcntl
+import hashlib
+import json
+import os
+import pwd
+import re
+import secrets
+import subprocess as sp
+import sys
+import time
+from pathlib import Path
+
+import preview_db
+from preview_names import label, pr_worktree, suggest, worktrees
+
+os.umask(0o077)
+home = Path.home()
+base = home / ".local/share/cloud-code"
+registry = base / "previews"
+registry.mkdir(exist_ok=True)
+sites = home / ".local/share/rt-preview"
+domain = (base / "domain").read_text().strip()
+if not re.fullmatch("[a-z0-9.-]+", domain):
+    sys.exit("Invalid preview domain")
+
+
+def records():
+    for path in sorted(registry.glob("*.json")):
+        yield json.loads(path.read_text())
+
+
+def fingerprint(root):
+    h = hashlib.sha256()
+    for folder in [root / "resources", root / "src", root / "assets"]:
+        if not folder.is_dir():
+            continue
+        for parent, dirs, files in os.walk(folder):
+            dirs.sort()
+            for file in sorted(files):
+                p = Path(parent) / file
+                if p.suffix.lower() not in {
+                    ".css",
+                    ".scss",
+                    ".sass",
+                    ".less",
+                    ".js",
+                    ".mjs",
+                    ".ts",
+                    ".tsx",
+                    ".jsx",
+                    ".vue",
+                    ".svelte",
+                    ".php",
+                    ".svg",
+                    ".html",
+                    ".json",
+                }:
+                    continue
+                s = p.lstat()
+                h.update(f"{p}:{s.st_mtime_ns}:{s.st_size}".encode())
+    for p in sorted(root.iterdir()):
+        if p.name.startswith(
+            ("vite.config.", "tailwind.config.", "postcss.config.")
+        ) or p.name in ("package-lock.json", "package.json"):
+            h.update(f"{p}:{p.lstat().st_mtime_ns}".encode())
+    return h.hexdigest()
+
+
+def watch():
+    pending = {}
+    while True:
+        for entry in records():
+            try:
+                directory = Path(entry["root"])
+                if (
+                    not (directory / "package-lock.json").is_file()
+                    or not (directory / "node_modules").exists()
+                ):
+                    continue
+                stamp = fingerprint(directory)
+                ident = entry["id"]
+                if stamp == entry["assets"]:
+                    pending.pop(ident, None)
+                    continue
+                if pending.get(ident) != stamp:
+                    pending[ident] = stamp
+                    continue
+                if (registry / (ident + ".failed")).exists() and (
+                    registry / (ident + ".failed")
+                ).read_text() == stamp:
+                    continue
+                print("Rebuilding", ident, flush=True)
+                if sp.run(
+                    [sys.executable, __file__, "--assets", ident], timeout=600
+                ).returncode:
+                    (registry / (ident + ".failed")).write_text(stamp)
+            except (OSError, sp.TimeoutExpired) as e:
+                print(type(e).__name__, flush=True)
+        time.sleep(3)
+
+
+if sys.argv[1:] == ["--watch"]:
+    watch()
+if sys.argv[1:] == ["--list"]:
+    for e in records():
+        print(
+            e["url"],
+            e["root"],
+            ("build failed" if (registry / (e["id"] + ".failed")).exists() else ""),
+        )
+    sys.exit()
+args = sys.argv[1:]
+if args[:1] == ["--start"]:
+    # An initial Composer install + migrations can take minutes. Never hold up
+    # the interactive terminal or tie that job to the SSH connection.
+    _, name, *labels = args
+    if (
+        not re.fullmatch("cc-[a-z0-9-]{1,58}", name)
+        or len(labels) not in (0, 2)
+        or any(label(x) != x for x in labels)
+        or not (base / (name + ".ready")).is_file()
+    ):
+        sys.exit("Invalid workspace")
+    unit = "cloud-prepare-" + name
+    if sp.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode != 0:
+        sp.run(
+            [
+                "systemd-run",
+                "--quiet",
+                "--user",
+                "--collect",
+                "--unit",
+                unit,
+                "--setenv=PATH="
+                + str(home / ".local/bin")
+                + ":/usr/local/bin:/usr/bin:/bin",
+                "--working-directory=" + str(base / "work" / name),
+                "--property=UMask=0077",
+                "--property=Nice=5",
+                "--property=NoNewPrivileges=yes",
+                str(Path(__file__).resolve()),
+                *([name, *labels] if labels else []),
+            ],
+            check=True,
+        )
+    meta = registry / (name + ".json")
+    print(json.loads(meta.read_text())["url"] if meta.exists() else "pending")
+    sys.exit()
+assets = args[:1] == ["--assets"]
+if assets:
+    args = args[1:]
+mutex = (registry / "deploy.lock").open("a")
+fcntl.flock(mutex, fcntl.LOCK_EX)
+if args[:1] == ["--pr"]:
+    if len(args) != 2 or assets:
+        sys.exit("Usage: cloud-preview --pr NUMBER")
+    cwd, name, project, hint = pr_worktree(args[1], base, home)
+    args = [name, project, hint]
+    os.chdir(cwd)
+elif args:
+    name = args[0]
+else:
+    # Resolve nested directories, including a real linked server worktree.
+    cwd = Path.cwd()
+    name = next((p.name for p in [cwd, *cwd.parents] if p.parent == base / "work"), "")
+    if (
+        name
+        and not (registry / (name + ".json")).exists()
+        and (base / "work" / name / ".git").is_dir()
+    ):
+        cwd = base / "work" / name
+        project = label(
+            sp.check_output(
+                ["git", "-C", cwd, "config", "--local", "cloud.project"], text=True
+            ).strip()
+        )
+        branch = sp.check_output(
+            ["git", "-C", cwd, "branch", "--show-current"], text=True
+        ).strip()
+        args = [name, project, suggest(project, branch, True, cwd.name)]
+    elif (
+        name
+        and not (registry / (name + ".json")).exists()
+        and (base / "work" / name / ".git").is_file()
+    ):
+        cwd = base / "work" / name
+        _, trees = worktrees(cwd)
+        project = label(Path(trees[0][0]).name)
+        parent = registry / (project + ".json")
+        if parent.exists():
+            project = json.loads(parent.read_text())["project"]
+        hint = next(t[2] for t in trees if t[0] == str(cwd))
+        args = [name, project, hint]
+    if not name and (cwd / ".git").exists():
+        project, trees = worktrees(cwd)
+        if (
+            not cwd.is_relative_to(home / "Code")
+            or len(trees) < 2
+            or trees[0][0] == str(cwd)
+        ):
+            sys.exit("Use a linked worktree under ~/Code or a synced workspace.")
+        hint = next(t[2] for t in trees if t[0] == str(cwd))
+        name = (
+            "cc-"
+            + project[:28]
+            + "-"
+            + hashlib.sha256(str(cwd).encode()).hexdigest()[:12]
+        )
+        args = [name, project, hint]
+if not re.fullmatch("cc-[a-z0-9-]{1,58}", name):
+    sys.exit("Run cloud-preview inside a workspace.")
+meta = registry / (name + ".json")
+old = json.loads(meta.read_text()) if meta.exists() else {}
+if old:
+    root = Path(old["root"])
+    project, slug = old["project"], old["slug"]
+else:
+    if len(args) != 3:
+        sys.exit("Run claude-preview on the Mac to register this workspace first.")
+    _, project, hint = args
+    if label(project) != project or hint != label(hint):
+        sys.exit("Invalid preview label")
+    root = cwd if not sys.argv[1:] or sys.argv[1] == "--pr" else base / "work" / name
+    slug = hint
+    reserved = {r["slug"] for r in records()}
+    if (
+        slug in reserved
+        or os.path.lexists(sites / slug)
+        and (sites / slug).resolve() != root / "public"
+    ):
+        slug = hint + "-" + name[-8:]
+    if slug in reserved:
+        sys.exit("Preview name already allocated")
+if root.resolve() != root or not root.is_dir():
+    sys.exit("Workspace missing or redirected")
+if root.parent == base / "work":
+    if not (base / (name + ".ready")).exists():
+        sys.exit("Unknown workspace")
+elif not root.is_relative_to(home / "Code") or not (root / ".git").is_file():
+    sys.exit("Unknown linked worktree")
+os.chdir(root)
+public = root / "public"
+if (
+    public.is_symlink()
+    or not (public / "index.php").is_file()
+    or (public / "index.php").is_symlink()
+):
+    sys.exit("No safe PHP front controller")
+target = sites / slug
+if os.path.lexists(target) and (not target.is_symlink() or target.readlink() != public):
+    sys.exit("Hostname belongs to another preview")
+url = "https://" + slug + "." + domain
+log = registry / (name + ".log")
+problem = registry / (name + ".problem")
+
+
+def run(*args):
+    with log.open("ab") as out:
+        try:
+            sp.run(args, stdout=out, stderr=sp.STDOUT, check=True, timeout=480)
+        except sp.SubprocessError:
+            message = f"{args[0]} failed for {name}. Check {log}"
+            preview_db.record_problem(problem, root, message, log)
+            sys.exit(message)
+
+
+def signature(*paths):
+    h = hashlib.sha256()
+    for path in paths:
+        if path.is_file():
+            h.update(path.name.encode() + path.read_bytes())
+    return h.hexdigest()
+
+
+record = dict(id=name, root=str(root), project=project, slug=slug, url=url, assets="")
+
+if Path("artisan").is_file():
+    for folder in (
+        "bootstrap/cache",
+        "storage/app/public",
+        "storage/framework/cache/data",
+        "storage/framework/sessions",
+        "storage/framework/views",
+        "storage/logs",
+        "database",
+    ):
+        if Path(folder).resolve() != root / folder:
+            sys.exit("Refusing redirected storage path")
+        Path(folder).mkdir(parents=True, exist_ok=True)
+    env = root / ".env"
+    marker = "# Local preview " + name
+    user = pwd.getpwuid(os.getuid()).pw_name
+    config = base / "mysql-project"
+    schema = None
+    if (
+        config.is_file() and project == config.read_text().strip()
+    ) or preview_db.tests_on_mysql(root):
+        schema = preview_db.schema(project, name)
+    saved = base / (name + ".env")
+    generated = env.is_file() and saved.is_file() and not env.is_symlink()
+    if (
+        generated
+        and not old
+        and schema
+        and env.read_bytes() == saved.read_bytes()
+        and "DB_CONNECTION=sqlite" in env.read_text()
+        and not preview_db.create(schema, user)
+    ):
+        # Setup never finished on SQLite, so there is no preview data to lose.
+        env.write_text(preview_db.to_mysql(env.read_text(), schema, user))
+        saved.write_bytes(env.read_bytes())
+    if not env.exists():
+        key = base64.b64encode(secrets.token_bytes(32)).decode()
+        db = "DB_CONNECTION=sqlite\nDB_DATABASE=" + str(
+            root / "database/database.sqlite"
+        )
+        refused = preview_db.create(schema, user) if schema else None
+        if refused:
+            with log.open("a") as out:
+                out.write(f"Using SQLite because MySQL refused: {refused}\n")
+        if schema and not refused:
+            db = preview_db.mysql_lines(schema, user)
+        else:
+            Path("database/database.sqlite").touch(exist_ok=False)
+        with env.open("x") as f:
+            f.write(
+                "\n".join(
+                    [
+                        marker,
+                        "APP_ENV=local",
+                        "APP_DEBUG=false",
+                        "APP_KEY=base64:" + key,
+                        "APP_URL=" + url,
+                        db,
+                        "CACHE_STORE=file",
+                        "SESSION_DRIVER=file",
+                        "QUEUE_CONNECTION=sync",
+                        "MAIL_MAILER=log",
+                        "BROADCAST_CONNECTION=log",
+                        "FILESYSTEM_DISK=local",
+                        "SCOUT_DRIVER=collection",
+                        "NIGHTWATCH_ENABLED=false",
+                        "LOG_CHANNEL=single",
+                        "",
+                    ]
+                )
+            )
+        (base / (name + ".env")).write_bytes(env.read_bytes())
+    if env.is_symlink() or env.read_bytes() != (base / (name + ".env")).read_bytes():
+        sys.exit("Refusing an unmanaged or modified .env")
+    if not Path("composer.lock").exists():
+        sys.exit("A locked Laravel project is required.")
+    composer = signature(Path("composer.lock"), Path("composer.json"))
+    if not assets and (
+        not Path("vendor/autoload.php").exists() or old.get("composer") != composer
+    ):
+        run("composer", "install", "--no-interaction", "--prefer-dist", "--no-progress")
+    record["composer"] = old.get("composer") if assets else composer
+    packages = None
+    if Path("package-lock.json").is_file():
+        # Before migrations, so a database problem still leaves usable packages.
+        packages = signature(Path("package-lock.json"), Path("package.json"))
+        if old.get("packages") != packages or not Path("node_modules").exists():
+            run("npm", "ci", "--no-audit", "--no-fund")
+    migrations = signature(*sorted(Path("database/migrations").glob("*.php")))
+    if not assets and old.get("migrations") != migrations:
+        run("php", "artisan", "migrate", "--no-interaction")
+    record["migrations"] = old.get("migrations") if assets else migrations
+    if (
+        not assets
+        and not Path("public/storage").exists()
+        and not Path("public/storage").is_symlink()
+    ):
+        run("php", "artisan", "storage:link")
+    if packages:
+        record["packages"] = packages
+        record["assets"] = fingerprint(root)
+        if (
+            old.get("assets") != record["assets"]
+            or not Path("public/build/manifest.json").is_file()
+        ):
+            run("npm", "run", "build", "--if-present")
+for folder in [root, *root.parents]:
+    if folder == home:
+        break
+    run("setfacl", "-m", "u:www-data:--x", folder)
+run("setfacl", "-R", "-P", "-m", "u:www-data:rX", public)
+run("setfacl", "-m", "d:u:www-data:rX", public)
+if (
+    Path("storage/app/public").is_dir()
+    and (root / "storage/app/public").resolve() == root / "storage/app/public"
+):
+    for folder in ["storage", "storage/app"]:
+        run("setfacl", "-m", "u:www-data:--x", folder)
+    run("setfacl", "-R", "-P", "-m", "u:www-data:rX", "storage/app/public")
+    run("setfacl", "-m", "d:u:www-data:rX", "storage/app/public")
+if not target.is_symlink():
+    target.symlink_to(public)
+run("curl", "-fsS", "--max-time", "15", "-o", "/dev/null", url + "/")
+tmp = meta.with_suffix(".tmp")
+tmp.write_text(json.dumps(record))
+tmp.replace(meta)
+(registry / (name + ".failed")).unlink(missing_ok=True)
+problem.unlink(missing_ok=True)
+print(url, flush=True)

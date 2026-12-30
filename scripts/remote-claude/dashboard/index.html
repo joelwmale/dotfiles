@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'"
+  />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f3f4f7" />
+  <meta
+    name="theme-color"
+    content="#10141c"
+    media="(prefers-color-scheme: dark)"
+  />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Basecamp" />
+  <title>Basecamp</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icon-180.png" />
+  <link rel="icon" href="/icon-180.png" />
+  <link rel="stylesheet" href="/style.css" />
+  <script defer src="/app.js"></script>
+  <header>
+    <h1>Basecamp</h1>
+    <div id="host"></div>
+    <button id="refresh" aria-label="Refresh">↻</button>
+    <p id="status" role="status"></p>
+  </header>
+  <main></main>
+</html>

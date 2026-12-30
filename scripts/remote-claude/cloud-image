@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Receive one explicit paste over SSH. No repository or HTTP exposure."""
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.umask(0o077)
+root = Path.home() / ".cache/cloud-claude-images"
+root.mkdir(mode=0o700, parents=True, exist_ok=True)
+if root.resolve() != root or root.stat().st_uid != os.getuid():
+    sys.exit("Invalid image cache")
+root.chmod(0o700)
+limit = 16 * 1024 * 1024
+data = sys.stdin.buffer.read(limit + 1)
+if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) > limit:
+    sys.exit("Expected a PNG up to 16 MiB")
+with tempfile.NamedTemporaryFile(dir=root, suffix=".png", delete=False) as image:
+    image.write(data)
+print(image.name)

@@ -1,0 +1,61 @@
+#!/bin/bash
+set -eu
+umask 077
+export PATH="$HOME/.local/bin:$PATH"
+id=${1:?workspace required}
+[[ $id =~ ^cc-[a-z0-9-]{1,64}$ ]] || exit 64
+shift
+base="$HOME/.local/share/cloud-code"
+dir="$base/work/$id"
+mux=(tmux -L cloud-code)
+case "${1:-attach}" in
+  prepare)
+    mkdir -p "$base/work"
+    if [[ ! -e $base/$id.ready ]]; then
+      mkdir "$dir" || exit 1
+      touch "$base/$id.ready"
+    fi
+    [[ -d $dir && ! -L $dir ]]
+    exit ;;
+  state) exec python3 "$base/board/collect.py" --state "$id" ;;
+  stop) "${mux[@]}" kill-session -t "=$id" 2>/dev/null || true; exit 0 ;;
+  mobile) [[ $# == 1 ]] || exit 64; agent=claude; verb=start ;;
+  attach) agent=claude; verb=start ;;
+  start|resume) verb=$1; agent=$2; shift ;;
+  *) exit 64 ;;
+esac
+[[ -e $base/$id.ready && -d $dir && ! -L $dir ]] || exit 1
+case "$agent" in
+  claude) target="$id" ;;
+  codex) target="codex-$id" ;;
+  *) exit 64 ;;
+esac
+# tmux checks the SSH client terminal even for detached session creation.
+if [[ -z ${TERM:-} || $TERM == dumb ]] || ! infocmp "$TERM" >/dev/null 2>&1; then
+  export TERM=xterm-256color
+fi
+if ! "${mux[@]}" has-session -t "=$target" 2>/dev/null; then
+  [[ "$verb" == start ]] || exit 42
+  if [[ "$agent" == codex ]]; then
+    "$HOME/.local/bin/codex" login status >/dev/null 2>&1 || {
+      echo "Run codex-phone in a fresh Mac shell to sign in to Vultr first." >&2
+      exit 1
+    }
+    cmd=("$HOME/.local/bin/codex" --remote unix:// -C "$dir" -s workspace-write -a on-request)
+  else
+    label=$(python3 "$base/board/collect.py" --label "$id") || label="$id"
+    cmd=("$HOME/.local/bin/claude" --settings "$base/agent-hooks.json" --remote-control "$label" --append-system-prompt "$(cat "$base/CLAUDE.md")")
+  fi
+  "${mux[@]}" new-session -d -s "$target" -c "$dir" -x 115 -y 36 \
+    env TERM=tmux-256color FORCE_HYPERLINK=1 CLOUD_WORKSPACE="$id" "${cmd[@]}" "${@:2}"
+  "${mux[@]}" set-option -s focus-events on
+elif (( $# > 1 )); then
+  echo 'Already running. Use the same launcher to reconnect without new arguments.' >&2
+  exit 2
+fi
+"${mux[@]}" source-file "$HOME/.local/bin/cloud-mouse.conf"
+# Receive wheel events in tmux before the terminal converts them to history keys.
+"${mux[@]}" set-option -t "$target" mouse on
+"${mux[@]}" set-option -t "$target" status off
+[[ $1 != mobile ]] || exit 0
+exec "${mux[@]}" attach-session -t "=$target"
