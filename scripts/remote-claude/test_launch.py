@@ -1,4 +1,4 @@
-from unittest import TestCase
+from unittest import TestCase, main
 from unittest.mock import patch
 from dashboard import launch
 
@@ -44,4 +44,4 @@ class Launch(TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

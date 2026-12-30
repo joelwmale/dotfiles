@@ -55,8 +55,6 @@ class Names(unittest.TestCase):
             self.assertEqual([t[2] for t in trees], ["demo-web", "demo-web-feat-new-cart"])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class PullRequests(unittest.TestCase):
@@ -138,3 +136,7 @@ class PullRequests(unittest.TestCase):
                     pr_worktree("7", base, home)
                 self.assertEqual((dest / "page").read_text(), "edited")
                 self.assertEqual((repo / "page").read_text(), "in progress")
+
+
+if __name__ == "__main__":
+    unittest.main()
